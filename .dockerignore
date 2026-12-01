@@ -1,0 +1,27 @@
+# Keep secrets and local state out of every image build context.
+.env
+.env.*
+!.env.example
+*sa-key*.json
+*.pem
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/.pytest_cache
+.ruff_cache
+discovered_urls.json
+url_hashes.json
+graph.html
+crawl_ctrl.txt
+ingest_summary.json
+
+# Not part of either image.
+odk_agent
+odk_dashboard
+odk_pipeline.py
+docs
+tests
+**/tests
+**/.adk

@@ -3,12 +3,14 @@
 OSU Web Crawler
 ===============
 BFS web spider that discovers all reachable pages within *.oregonstate.edu,
-starting from seed URLs in urls.txt.
+starting from seed URLs in index-builder/seeds.txt.
 
 Outputs discovered_urls.json with all found URLs, metadata, AND cached page
 text/title so the ETL pipeline can skip re-fetching.
 
-Can be used standalone or called from etl_pipeline.py via --crawl flag.
+Run it with `owe-index-builder crawl`, or with `owe-index-builder run` to
+crawl and then integrate. Configuration comes from environment variables;
+load a .env file with `uv run --env-file .env ...`.
 
 Performance: uses a ThreadPoolExecutor for parallel fetching with per-domain
 rate limiting so we stay polite without slowing down cross-domain crawls.
@@ -35,19 +37,17 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 from bs4 import BeautifulSoup
-from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 
-load_dotenv()
+from owe_index_builder import paths
 
 # ──────────────────────────────────────────────
 # Configuration
 # ──────────────────────────────────────────────
-ROOT_DIR = Path(__file__).resolve().parent
-URLS_FILE = ROOT_DIR / "urls.txt"
-DISCOVERED_URLS_FILE = ROOT_DIR / "discovered_urls.json"
-EXCLUSIONS_FILE = ROOT_DIR / "url_exclusions.txt"
-CRAWL_CTRL_FILE = ROOT_DIR / "crawl_ctrl.txt"
+URLS_FILE = paths.SEEDS_FILE
+DISCOVERED_URLS_FILE = paths.CRAWL_OUTPUT_FILE
+EXCLUSIONS_FILE = paths.EXCLUSIONS_FILE
+CRAWL_CTRL_FILE = paths.CRAWL_CTRL_FILE
 
 CRAWL_MAX_DEPTH   = int(os.environ.get("CRAWL_MAX_DEPTH", "3"))
 CRAWL_MAX_PAGES   = int(os.environ.get("CRAWL_MAX_PAGES", "5000"))
@@ -899,7 +899,7 @@ def crawl(
         len(seed_urls), CRAWL_MAX_DEPTH, CRAWL_MAX_PAGES, CRAWL_MAX_WORKERS, CRAWL_DELAY, CRAWL_JITTER,
     )
     if _EXCLUSIONS:
-        log.info("  Exclusion patterns: %d (see url_exclusions.txt)", len(_EXCLUSIONS))
+        log.info("  Exclusion patterns: %d (see exclusions.txt)", len(_EXCLUSIONS))
     log.info("=" * 60)
 
     robots        = RobotsChecker()
@@ -1184,6 +1184,16 @@ def crawl(
         "crawl_metadata": {
             "started_at": crawl_started_at,
             "ended_at":   crawl_ended_at,
+            # Whether the crawl ran to its own end. An operator's "stop" or
+            # "embed" ends it early; integration reads this so a crawl that
+            # was cut short is never counted as a full refresh, even when it
+            # is integrated later by a separate command.
+            "completed":  not controller.stop_requested.is_set(),
+            "stopped_by": (
+                "operator_embed" if controller.embed_requested.is_set()
+                else "operator_stop" if controller.stop_requested.is_set()
+                else None
+            ),
             "seed_urls":  seed_urls,
             "config": {
                 "max_depth":     CRAWL_MAX_DEPTH,

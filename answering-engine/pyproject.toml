@@ -1,0 +1,25 @@
+# The A2A answering service. A package of its own, so its image carries only
+# what answering needs.
+[project]
+name = "owe-answering-engine"
+version = "0.1.0"
+description = "OWE answering engine: A2A server that answers from the index"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "owe-index",
+    # Pinned to the release the live Cloud Run revision was built with
+    # (2026-04-24). It serves A2A protocol 0.3.0 at /a2a/<agent>/, which is the
+    # contract OpenBeavs is registered against. Upgrading to ADK 2.x / A2A 1.x
+    # changes that contract and needs a coordinated cutover.
+    "google-adk[a2a]==1.31.1",
+]
+
+[tool.uv.sources]
+owe-index = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["owe_answering_engine"]

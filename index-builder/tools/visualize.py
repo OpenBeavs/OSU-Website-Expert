@@ -17,9 +17,9 @@ import webbrowser
 from collections import defaultdict
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent
-DEFAULT_INPUT = ROOT_DIR / "discovered_urls.json"
-OUTPUT_HTML = ROOT_DIR / "graph.html"
+# Reads and writes in the working directory, where the crawler leaves its output.
+DEFAULT_INPUT = Path.cwd() / "discovered_urls.json"
+OUTPUT_HTML = Path.cwd() / "graph.html"
 
 # Cap pages embedded per domain so the HTML stays manageable on large crawls
 MAX_PAGES_PER_DOMAIN = 200

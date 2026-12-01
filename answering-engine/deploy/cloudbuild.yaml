@@ -1,0 +1,16 @@
+# Builds the answering engine's image from the repository root and pushes it.
+# Run by deploy.py:
+#
+#   gcloud builds submit --config answering-engine/deploy/cloudbuild.yaml \
+#       --substitutions=_IMAGE=<registry path>:<tag> .
+#
+# It builds and pushes only. It does not deploy.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "answering-engine/Dockerfile", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+substitutions:
+  _IMAGE: ""
+options:
+  logging: CLOUD_LOGGING_ONLY

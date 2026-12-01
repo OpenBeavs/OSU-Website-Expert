@@ -188,3 +188,14 @@ graph.html
 # GCP Service Account keys — NEVER commit these
 sa-key.json
 *-sa-key.json
+
+# Index builder outputs
+crawl_ctrl.txt
+ingest_summary.json
+
+# Local environments and tool caches
+.venv/
+.ruff_cache/
+
+# ADK local session storage (created by `adk web` / `adk api_server` without --no_use_local_storage)
+.adk/

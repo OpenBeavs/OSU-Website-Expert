@@ -1,0 +1,103 @@
+name: CI
+
+# Tests, lint, and image builds. Uses no secrets and touches no live resource:
+# the tests run against an in-memory store and a scripted model.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Check the lock file is current
+        run: uv lock --check
+
+      - name: Install all packages
+        run: uv sync --frozen --all-packages
+
+      - name: Lint
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+
+      - name: Test
+        run: uv run --no-sync pytest
+
+  images:
+    name: Build images and start the answering engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the answering engine image
+        run: docker build -f answering-engine/Dockerfile -t owe-answering-engine .
+
+      - name: Build the index builder image
+        run: docker build -f index-builder/Dockerfile -t owe-index-builder .
+
+      - name: The index builder image runs
+        run: docker run --rm owe-index-builder --help
+
+      # Start the container with no credentials and check the public contract:
+      # the agent card must be served, unchanged, at the address OpenBeavs uses.
+      - name: The answering engine starts and serves its agent card
+        run: |
+          set -euo pipefail
+          trap 'docker logs engine 2>&1 | tail -40 || true; docker rm -f engine >/dev/null 2>&1 || true' EXIT
+          docker run -d --name engine -p 8080:8080 owe-answering-engine
+          for i in $(seq 1 60); do
+            if curl -fsS -o card.json http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent-card.json 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          test -s card.json || { echo "::error::The answering engine never served its agent card."; exit 1; }
+          python3 - <<'EOF'
+          import json
+          served = json.load(open("card.json"))
+          expected = json.load(open("answering-engine/tests/fixtures/live_agent_card.json"))
+          assert served == expected, f"agent card differs from production:\n{served}"
+          print("Agent card matches production.")
+          EOF
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent.json)" = "404"
+
+          # Serving the card is not enough: the container runs as a user who
+          # cannot write /app/agents, and a question is what touches session
+          # storage. Send one and check the reply itself.
+          #
+          # curl fails the step on a connection error, a timeout, or an HTTP
+          # error status. check_reply.py then requires a well-formed JSON-RPC
+          # response to this request, carrying a task with a session, that
+          # failed for exactly one reason: the container has no API key. Any
+          # other outcome, including a storage or permission error, fails.
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -X POST http://127.0.0.1:8080/a2a/osu_rag_agent \
+            -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","id":"ci","method":"message/send","params":{"message":{"kind":"message","messageId":"ci-1","role":"user","parts":[{"kind":"text","text":"ping"}]}}}' \
+            -o reply.json
+          python3 answering-engine/deploy/check_reply.py reply.json --request-id ci --expect no-credentials
+
+          # Belt and braces: nothing storage-related in the logs, and no
+          # session files written into the image's agents folder.
+          docker logs engine > engine.log 2>&1
+          if grep -nE "PermissionError|Permission denied|unable to open database|readonly database|Read-only file system" engine.log; then
+            echo "::error::The answering engine logged a storage or permission error."
+            exit 1
+          fi
+          docker exec engine sh -c 'test ! -e /app/agents/.adk && test ! -e /app/agents/osu_rag_agent/.adk'

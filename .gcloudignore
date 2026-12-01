@@ -1,0 +1,27 @@
+# What `gcloud builds submit` must not upload. Same list as .dockerignore:
+# secrets and local state first.
+.env
+.env.*
+!.env.example
+*sa-key*.json
+*.pem
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/.pytest_cache
+.ruff_cache
+discovered_urls.json
+url_hashes.json
+graph.html
+crawl_ctrl.txt
+ingest_summary.json
+
+odk_agent
+odk_dashboard
+odk_pipeline.py
+docs
+tests
+**/tests
+**/.adk

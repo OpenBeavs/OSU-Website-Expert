@@ -4,130 +4,91 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Project Does
 
-An ETL pipeline that crawls `*.oregonstate.edu`, chunks the content, generates embeddings via Google GenAI (`gemini-embedding-001`, 768d), and upserts them into **Firestore** with vector search. A companion Google ADK agent (`osu_rag_agent/`) serves the knowledge base over the A2A protocol.
+The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, chunks the content, embeds it (`gemini-embedding-001`, 768d), and writes it to **Firestore**; and an answering engine, a Google ADK agent that serves that index over the A2A protocol to OpenBeavs.
 
-## Setup
+## Live system: read before changing anything
 
-```bash
-python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install -r requirements.txt                    # ETL pipeline
-pip install -r agent_requirements.txt             # RAG agent (separate)
-cp .env.example .env                              # fill in GOOGLE_API_KEY, GCP_PROJECT_ID
-gcloud auth application-default login
+- The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. OpenBeavs calls `…/a2a/osu_rag_agent`. Do not rename the agent, the `agents/osu_rag_agent/` folder, or the card's `name`/`url`: the name is the address.
+- The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (in-memory store, fake embedder).
+- Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
+- `odk_agent/`, `odk_dashboard/`, `odk_pipeline.py` are a different expert. Leave them alone (`docs/odk-coupling.md`).
+
+## Layout
+
+```
+index/owe_index/                    embedding settings, document schema, Firestore reader and writer
+index-builder/owe_index_builder/    scrape/ (crawler), integrate/ (chunk, embed, write), cli.py
+index-builder/seeds.txt, exclusions.txt, tools/visualize.py
+answering-engine/owe_answering_engine/   the agent and its search tool
+answering-engine/agents/osu_rag_agent/   what `adk api_server --a2a` serves (agent.json is the card)
+answering-engine/deploy/                 deploy.py, cloudbuild.yaml
+tests/end-to-end/                   build an index from fixtures, then answer from it; isolation rules
 ```
 
-**Required env vars** (`.env`):
-- `GOOGLE_API_KEY` — Google AI Studio key
-- `GCP_PROJECT_ID` — GCP project with Firestore in Native mode
-- `FIRESTORE_COLLECTION` — defaults to `osu-knowledge`
+Rules (enforced by `tests/end-to-end/test_package_isolation.py`):
+
+- `EMBEDDING_MODEL` and `EMBEDDING_DIMENSION` exist only in `index/owe_index/config.py`.
+- Only `owe_index` imports Firestore or calls the embedding API.
+- `owe_index_builder` and `owe_answering_engine` never import each other.
+- The answering engine uses `IndexReader` (search only). Only the index builder uses `IndexWriter`.
 
 ## Commands
 
 ```bash
-# ETL pipeline
-python etl_pipeline.py                   # process urls.txt only
-python etl_pipeline.py --crawl           # BFS crawl first, then embed
-python etl_pipeline.py --dry-run         # no API calls (test chunking logic)
-python etl_pipeline.py --crawl --dry-run
+uv sync --all-packages                 # install exactly what uv.lock pins
+uv run pytest                          # offline; no credentials
+uv run pytest -m network               # the one test that downloads the tiktoken table
+uv run ruff check . && uv run ruff format --check .
 
-# Crawler standalone
-python crawler.py                        # outputs discovered_urls.json
+# Index builder (config from env; load a file with `uv run --env-file .env ...`)
+uv run owe-index-builder integrate --source crawl --dry-run   # embeds/writes nothing, no credentials
+uv run owe-index-builder integrate --source crawl             # WRITES the index
+uv run owe-index-builder integrate --source seeds             # WRITES the index (seed URLs only)
+uv run owe-index-builder crawl                                # requests pages from the LIVE site
+uv run owe-index-builder run                                  # crawl + integrate
+uv run owe-index-builder freshness                            # read-only; exit 1 unless a FULL refresh succeeded recently
+uv run python index-builder/tools/visualize.py --no-open      # graph.html from discovered_urls.json
 
-# Knowledge graph visualizer
-python visualize.py                      # generates graph.html and opens in browser
-python visualize.py --no-open            # generate only
-python visualize.py path/to/file.json    # custom input file
+# Answering engine (the container's command)
+uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
 
-# RAG agent dev UI (run from project root)
-adk web                                  # Windows: adk web --no-reload
-adk api_server --a2a                     # serve A2A endpoint at :8000
-
-# Deploy agent to Cloud Run
-python deploy_agent.py osu_rag_agent
-python deploy_agent.py osu_rag_agent --project my-project --region us-west1
+# Deploy (plan only unless --execute; never sets env vars, IAM, or traffic)
+python answering-engine/deploy/deploy.py
 ```
+
+Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/integrate/summary.py`). `RunSummary.exit_code()` is the only place the outcome is decided; never adjust the code after the fact. Crawl failures count toward the failure rate. Each run records a scope (`full`, `limited`, `seeds`); only `full` runs count as refreshing the index.
 
 ## Architecture
 
-### ETL Pipeline (`etl_pipeline.py`)
+### Index (`index/owe_index/`)
 
-Nine-stage pipeline running with `ThreadPoolExecutor` (`ETL_MAX_WORKERS`, default 10):
+- `config.py`: the embedding constants and `IndexSettings.from_env()` (`GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`).
+- `schema.py`: chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`.
+- `embedding.py`: `GenAIEmbedder`, used for pages and questions alike; refuses vectors that are not 768-dimensional.
+- `firestore_store.py`: `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`). `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
+- Collections: `osu-knowledge` (chunks), `osu-knowledge-pages` (hashes), `osu-knowledge-runs` (run summaries).
 
-1. **CRAWL** (optional) — calls `crawler.crawl()`, writes `discovered_urls.json` with cached text/title
-2. **FETCH** — downloads HTML (skipped if crawler cached the text)
-3. **DEDUP** — SHA256 hash of extracted text checked against `url_hashes.json`; unchanged pages are skipped entirely
-4. **CLEAN** — strips `nav/footer/header/script/style/noscript/aside/form/iframe` via BeautifulSoup
-5. **CHUNK** — `RecursiveCharacterTextSplitter` with tiktoken `cl100k_base`, 512-token chunks, 64-token overlap
-6. **EMBED** — batched calls to `gemini-embedding-001` (100 chunks/request), 768-dim output
-7. **DELETE** — batched Firestore deletes of stale docs for changed URLs (`url_hash` field query, 499 ops/batch)
-8. **UPSERT** — writes `{url, title, text, last_crawled, url_hash, chunk_index, embedding: Vector(...)}` (499 ops/batch)
-9. **STATE** — persists updated hashes to `url_hashes.json`
+### Index builder (`index-builder/owe_index_builder/`)
 
-Key class: `StateManager` — thread-safe `{url → sha256}` dict backed by `url_hashes.json`, protected by `threading.Lock`.
+- `scrape/crawler.py`: parallel BFS, per-domain rate limiting, robots.txt, circuit breaker, optional Playwright fallback. Moved verbatim apart from file paths; excluded from ruff. Writes `discovered_urls.json` (with each page's cleaned text) to the working directory.
+- `integrate/sources.py`: `load_crawl_output()` (no re-fetching) and `load_seed_pages()`.
+- `integrate/text.py`: `clean_and_extract`, `chunk_text` (tiktoken `cl100k_base`, 512 tokens, 64 overlap).
+- `integrate/pipeline.py`: `integrate()`: skip pages whose content hash and index fingerprint match the store; otherwise chunk, embed, `replace_page`. Per-page failures are collected, never raised.
+- `integrate/summary.py`: `RunSummary`, exit codes, text/markdown/JSON output.
+- `cli.py`: `crawl`, `integrate`, `run`, `freshness`.
 
-Document ID format: `{md5(url)[:12]}#{chunk_index}` — enables prefix-based stale-vector cleanup.
+### Answering engine (`answering-engine/`)
 
-### Crawler (`crawler.py`)
+- `owe_answering_engine/search.py`: `search_osu_knowledge(query, top_k=5)`; clients are created on first use.
+- `owe_answering_engine/agent.py`: `root_agent` (`osu_rag_agent`, `gemini-2.5-flash`).
+- The container runs `adk api_server --a2a --no_use_local_storage`: sessions stay in memory, because the image's user cannot write `/app/agents`. The contract tests build their app from the Dockerfile's `CMD`, so keep the two in step.
+- Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/live_agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
 
-Parallel BFS using `ThreadPoolExecutor` (`CRAWL_MAX_WORKERS`, default 5) with per-domain rate limiting (`DomainRateLimiter`). Key behaviors:
+### Workflows
 
-- Scoped to `*.oregonstate.edu` (configurable via `BASE_URL_TO_SCRAPE`)
-- Skips non-HTML extensions, low-quality URL slugs (numeric IDs ≥4 digits, UUIDs, hex hashes, paths ≥8 segments)
-- "Thin" pages (<80 words) are recorded but their outbound links are not enqueued
-- Exclusion patterns loaded from `url_exclusions.txt` and `CRAWL_EXCLUDE_PATTERNS` env var
-- Robots.txt checked per domain with caching; domains that block root are assumed allow-all (login redirect detection)
-- Uses minimal headers (User-Agent, Accept, Accept-Language, optional Referer) — Sec-Fetch-* headers are intentionally omitted because urllib3's TLS fingerprint doesn't match Chrome, making those headers a bot signal to Akamai/Cloudflare
-- Per-domain concurrency slot (`CRAWL_MAX_DOMAIN_CONCURRENCY`, default 1) ensures at most one in-flight request per domain at a time, matching the WAF-friendly behaviour of the original single-threaded crawler
-- Circuit breaker: after `CRAWL_CIRCUIT_BREAKER_THRESHOLD` (default 5) consecutive 4xx errors, a domain is blocked and its pending queue entries are drained
-- Adaptive backoff: delay doubles per domain on 4xx errors (capped at 60s); resets on success
-- Optional Playwright fallback for WAF/JS-challenge domains (`CRAWL_PLAYWRIGHT_DOMAINS` env var)
-- Tracks `domain_graph` — a `{from_domain: [to_domain]}` map of all inter-domain links observed during the crawl
-- Outputs `discovered_urls.json` — the ETL pipeline reads this to skip re-fetching crawled pages
+- `etl.yml`: timer and manual button only (no push trigger). `INGEST_SOURCE` is `seeds` unless the repo variable `OWE_INGEST_SOURCE=crawl` or the manual input says otherwise.
+- `ci.yml`: lock check, ruff, pytest, both image builds, and a container start that checks the agent card and validates the reply to one question with `answering-engine/deploy/check_reply.py`.
 
-### Knowledge Graph Visualizer (`visualize.py`)
+## Generated files (gitignored)
 
-Reads `discovered_urls.json` and generates a self-contained `graph.html` using D3 v7 (loaded from CDN). Key behaviors:
-
-- Builds graph nodes from `domain_summary` (one node per subdomain, sized by page count)
-- Builds edges from `domain_graph` (populated by crawler; older JSON files without this key show nodes only)
-- Embeds up to 200 pages per domain in the HTML for the detail panel (sorted by word count)
-- `graph.html` requires an internet connection to load D3 from CDN; no other runtime dependencies
-
-### RAG Agent (`osu_rag_agent/`)
-
-Google ADK agent (`google-adk[a2a]`) with one tool: `search_osu_knowledge(query, top_k=5)`.
-
-- Embeds the query with `gemini-embedding-001` and runs `collection.find_nearest()` (cosine distance) against Firestore
-- Model: `gemini-2.5-flash`
-- A2A agent card at `osu_rag_agent/agent.json`; deployed card URL: `https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent`
-- Lazy-initialized clients (`_genai_client`, `_fs_collection`) to avoid cold-start overhead
-
-### Deployment (`deploy_agent.py`)
-
-Wraps `gcloud run deploy --source=<agent_dir>` with auto-detected project/region from `gcloud config`. Always deploys with `--allow-unauthenticated` (required for A2A agent card discovery). Re-applies `allUsers` IAM binding after deploy since `gcloud run deploy` resets it.
-
-## Key Configuration
-
-| Env Var | Default | Notes |
-|---|---|---|
-| `CRAWL_MAX_DEPTH` | `3` | BFS link depth |
-| `CRAWL_MAX_PAGES` | `2000` | Hard cap |
-| `CRAWL_DELAY` | `1.0` | Seconds between requests per domain |
-| `CRAWL_JITTER` | `0.5` | ± random jitter added to delay |
-| `CRAWL_MAX_WORKERS` | `5` | Concurrent crawler threads |
-| `CRAWL_MAX_DOMAIN_CONCURRENCY` | `1` | Max simultaneous in-flight requests per domain |
-| `ETL_MAX_WORKERS` | `10` | Concurrent ETL threads |
-| `CRAWL_RESPECT_ROBOTS` | `true` | Set `false` to bypass robots.txt globally |
-| `CRAWL_ROBOTS_IGNORE_DOMAINS` | `""` | Comma-separated domains to bypass |
-| `CRAWL_MIN_WORDS` | `80` | Minimum words for non-thin pages |
-| `CRAWL_CIRCUIT_BREAKER_THRESHOLD` | `5` | Consecutive 4xx errors before blocking a domain |
-| `CRAWL_PLAYWRIGHT_DOMAINS` | `""` | Comma-separated domains to fetch via headless browser |
-
-## Important Files
-
-- `urls.txt` — seed URLs for the crawler (one per line, `#` comments)
-- `url_exclusions.txt` — substring patterns to skip during crawl (see file for categories)
-- `url_hashes.json` — auto-generated dedup state; delete to force full re-processing
-- `discovered_urls.json` — auto-generated crawler output with cached page text and `domain_graph`
-- `graph.html` — auto-generated by `visualize.py`; open in any browser (requires internet for D3 CDN)
-- `sa-key.json` — service account key (gitignored by `.gitattributes`)
+`discovered_urls.json`, `graph.html`, `crawl_ctrl.txt`, `ingest_summary.json`. `url_hashes.json` is no longer used; hashes live in the index.
