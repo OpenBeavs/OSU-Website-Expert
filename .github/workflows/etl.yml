@@ -1,16 +1,34 @@
 name: OSU RAG ETL Pipeline
 
+# The index builder's schedule. It crawls oregonstate.edu, then integrates
+# pages into the Firestore index the answering engine reads.
+#
+# Triggers: the daily timer and the "Run workflow" button. A push to main no
+# longer starts a run: merging code must never start a crawl of the live site.
+#
+# What gets integrated is set by INGEST_SOURCE (see the embed job):
+#   seeds  only the URLs in index-builder/seeds.txt. This is what the schedule
+#          effectively did before the restructure, and it is the default.
+#   crawl  every page the crawl job captured. Turn this on for scheduled runs
+#          by setting the repository variable OWE_INGEST_SOURCE=crawl, after
+#          the rollout steps in docs/operations.md. The first such run embeds
+#          the whole site once; later runs embed only pages that changed.
+
 on:
-  # Refresh the knowledge base daily
   schedule:
     - cron: "0 6 * * *"
 
-  # A push to main no longer starts a run: merging code must never start a
-  # crawl of the live site. Use the timer or the "Run workflow" button.
-
-  # Allow manual runs from the GitHub Actions UI
   workflow_dispatch:
     inputs:
+      ingest_source:
+        description: "What to integrate: seeds (seed list only) or crawl (everything crawled)"
+        type: choice
+        options: ["seeds", "crawl"]
+        default: "seeds"
+      dry_run:
+        description: "Dry run: report what would be indexed; embed and write nothing"
+        type: boolean
+        default: false
       crawl_max_depth:
         description: "Max crawl depth"
         required: false
@@ -40,11 +58,19 @@ on:
         required: false
         default: "10"
 
+permissions:
+  contents: read
+
+# Two runs writing the index at once would race on the same pages.
+concurrency:
+  group: owe-index-builder
+  cancel-in-progress: false
+
 # ─────────────────────────────────────────────────────────────────────────────
 # JOB 1: Crawl
-# Discovers all OSU pages using the parallel BFS crawler and saves the results
-# as a GitHub Actions artifact.  Each job has its own 6-hour budget, so
-# splitting crawl + embed gives us up to 12 hours total when needed.
+# Discovers OSU pages with the parallel BFS crawler and saves the results as an
+# artifact. Each job has its own 6-hour budget, so splitting crawl and embed
+# gives up to 12 hours in total when needed.
 # ─────────────────────────────────────────────────────────────────────────────
 jobs:
   crawl:
@@ -54,21 +80,19 @@ jobs:
       artifact_time: ${{ steps.set_time.outputs.timestamp }}
 
     steps:
-      # ── 1. Checkout ────────────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── 2. Python ──────────────────────────────────────────────────────────
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
-          cache: pip
+          enable-cache: true
 
+      # Installs exactly the versions in uv.lock, and only the index builder's.
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: uv sync --frozen --no-dev --package owe-index-builder
 
-      # ── 3. Run crawler ─────────────────────────────────────────────────────
       - name: Run parallel BFS crawler
         env:
           CRAWL_MAX_DEPTH: ${{ github.event.inputs.crawl_max_depth   || '3' }}
@@ -80,16 +104,15 @@ jobs:
           CRAWL_STRIP_QUERY: "true"
           CRAWL_RESPECT_ROBOTS: "true"
           BASE_URL_TO_SCRAPE: "oregonstate.edu"
-        run: python crawler.py
+        # Exits 1 if the crawl captured no pages.
+        run: uv run --no-sync owe-index-builder crawl --output discovered_urls.json
 
-      # ── 4. Set timestamp ───────────────────────────────────────────────────
       - name: Set timestamp
         id: set_time
         run: echo "timestamp=$(date +'%Y-%m-%d_%H-%M-%S')" >> $GITHUB_OUTPUT
 
-      # ── 5. Upload crawl output ─────────────────────────────────────────────
-      # discovered_urls.json contains per-page metadata AND cached text/title
-      # so the embed job can skip re-fetching every page.
+      # discovered_urls.json holds per-page metadata AND the cleaned text and
+      # title, so the embed job indexes it without fetching anything again.
       - name: Upload crawl output
         uses: actions/upload-artifact@v4
         with:
@@ -97,9 +120,8 @@ jobs:
           path: discovered_urls.json
           retention-days: 7
 
-      # ── 6. Generate knowledge graph ───────────────────────────────────────
       - name: Generate knowledge graph
-        run: python visualize.py --no-open
+        run: uv run --no-sync python index-builder/tools/visualize.py --no-open
 
       - name: Upload knowledge graph
         uses: actions/upload-artifact@v4
@@ -108,7 +130,6 @@ jobs:
           path: graph.html
           retention-days: 30
 
-      # ── 7. Quick crawl summary ─────────────────────────────────────────────
       - name: Print crawl summary
         if: always()
         run: |
@@ -146,99 +167,79 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────────────────────
   # JOB 2: Embed & Upsert
-  # Downloads the crawl output and runs the parallel ETL pipeline.  Pages whose
-  # text was cached by the crawler are processed without any re-fetching.
+  # Downloads the crawl output and integrates it into the index. Page hashes
+  # are stored in the index, so unchanged pages are skipped on every run.
   # ─────────────────────────────────────────────────────────────────────────────
   embed:
     name: "🧠 Embed & Upsert to Firestore"
     needs: crawl
     runs-on: ubuntu-latest
+    env:
+      INGEST_SOURCE: ${{ github.event.inputs.ingest_source || vars.OWE_INGEST_SOURCE || 'seeds' }}
+      DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
 
     steps:
-      # ── 1. Checkout ────────────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── 2. Python ──────────────────────────────────────────────────────────
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
-          cache: pip
+          enable-cache: true
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: uv sync --frozen --no-dev --package owe-index-builder
 
-      # ── 3. GCP Auth ────────────────────────────────────────────────────────
       # SA needs: roles/datastore.user (Firestore read/write)
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
-      # ── 4. Download crawl output ───────────────────────────────────────────
       - name: Download crawl output
         uses: actions/download-artifact@v4
         with:
           name: crawl-output-${{ github.run_number }}-${{ needs.crawl.outputs.artifact_time }}
 
-      # ── 5. Run ETL pipeline ────────────────────────────────────────────────
-      - name: Run parallel ETL pipeline
+      # Exit codes: 0 ok, 1 failed, 2 partial (some pages failed, within the
+      # allowed rate). A partial run passes with a warning; the failed pages are
+      # listed in the run summary on this run's page and retried next time.
+      - name: Integrate pages into the index
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           FIRESTORE_COLLECTION: osu-knowledge
           ETL_MAX_WORKERS: ${{ github.event.inputs.etl_max_workers || '10' }}
-        # Reads discovered_urls.json (with cached text) — no re-crawling needed
-        run: python etl_pipeline.py
+        run: |
+          flags=""
+          if [ "$DRY_RUN" = "true" ]; then flags="--dry-run"; fi
+          echo "Integrating from: $INGEST_SOURCE $flags"
+          set +e
+          uv run --no-sync owe-index-builder integrate \
+            --source "$INGEST_SOURCE" \
+            --crawl-output discovered_urls.json \
+            --summary-json ingest_summary.json \
+            $flags
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then
+            echo "::warning title=Partial ingestion::Some pages failed to index. See the run summary."
+            exit 0
+          fi
+          exit "$code"
 
-      # ── 6. Set timestamp ───────────────────────────────────────────────────
       - name: Set timestamp
         id: set_time
         if: always()
         run: echo "timestamp=$(date +'%Y-%m-%d_%H-%M-%S')" >> $GITHUB_OUTPUT
 
-      # ── 7. Upload dedup state ──────────────────────────────────────────────
-      - name: Upload dedup state & crawl report
+      - name: Upload run summary & crawl report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: etl-report-${{ github.run_number }}-${{ steps.set_time.outputs.timestamp }}
           path: |
-            url_hashes.json
+            ingest_summary.json
             discovered_urls.json
           retention-days: 30
-
-      # ── 8. ETL summary ─────────────────────────────────────────────────────
-      - name: Print ETL summary
-        if: always()
-        run: |
-          python - <<'EOF'
-          import json, pathlib, sys
-
-          hashes_path = pathlib.Path("url_hashes.json")
-          crawl_path  = pathlib.Path("discovered_urls.json")
-
-          print("=" * 60)
-          print("ETL SUMMARY")
-          print("=" * 60)
-
-          if hashes_path.exists():
-              hashes = json.loads(hashes_path.read_text())
-              print(f"  URLs with stored hashes (dedup state): {len(hashes)}")
-          else:
-              print("  url_hashes.json not found.")
-
-          if crawl_path.exists():
-              data    = json.loads(crawl_path.read_text())
-              urls    = data.get("urls", {})
-              total   = len(urls)
-              thin    = sum(1 for v in urls.values() if v.get("thin"))
-              cached  = sum(1 for v in urls.values() if v.get("text"))
-              print(f"  Total discovered URLs:  {total}")
-              print(f"  Thin pages (skipped):   {thin}")
-              print(f"  Pages with cached text: {cached}  (no re-fetch needed)")
-              print(f"  Expected embed targets: {total - thin}")
-
-          print("=" * 60)
-          EOF

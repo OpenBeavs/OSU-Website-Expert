@@ -1,0 +1,77 @@
+name: CI
+
+# Tests, lint, and image builds. Uses no secrets and touches no live resource:
+# the tests run against an in-memory store and a scripted model.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Check the lock file is current
+        run: uv lock --check
+
+      - name: Install all packages
+        run: uv sync --frozen --all-packages
+
+      - name: Lint
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+
+      - name: Test
+        run: uv run --no-sync pytest
+
+  images:
+    name: Build images and start the answering engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the answering engine image
+        run: docker build -f answering-engine/Dockerfile -t owe-answering-engine .
+
+      - name: Build the index builder image
+        run: docker build -f index-builder/Dockerfile -t owe-index-builder .
+
+      - name: The index builder image runs
+        run: docker run --rm owe-index-builder --help
+
+      # Start the container with no credentials and check the public contract:
+      # the agent card must be served, unchanged, at the address OpenBeavs uses.
+      - name: The answering engine starts and serves its agent card
+        run: |
+          docker run -d --name engine -p 8080:8080 owe-answering-engine
+          for i in $(seq 1 60); do
+            if curl -fsS -o card.json http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent-card.json; then
+              break
+            fi
+            sleep 1
+          done
+          docker logs engine | tail -20
+          python3 - <<'EOF'
+          import json
+          served = json.load(open("card.json"))
+          expected = json.load(open("answering-engine/tests/fixtures/live_agent_card.json"))
+          assert served == expected, f"agent card differs from production:\n{served}"
+          print("Agent card matches production.")
+          EOF
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent.json)" = "404"
+          docker rm -f engine
