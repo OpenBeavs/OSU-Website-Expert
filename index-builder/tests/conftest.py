@@ -69,12 +69,14 @@ def crawl_output(tmp_path):
         *,
         summary: dict | None = None,
         config: dict | None = None,
+        completed: bool | None = True,
     ) -> Path:
         path = tmp_path / name
         path.write_text(
             json.dumps(
                 {
                     "crawl_metadata": {
+                        **({} if completed is None else {"completed": completed}),
                         "config": FULL_CRAWL_CONFIG if config is None else config,
                         "summary": summary or {"pages_crawled": len(urls), "pages_failed": 0},
                     },

@@ -241,7 +241,7 @@ def test_a_crawl_cut_short_by_the_operator_is_limited(
 ):
     from owe_index_builder.scrape import crawler
 
-    path = crawl_output(pages(3))
+    path = crawl_output(pages(3), completed=False)
 
     def fake_crawl(controller=None, **kwargs):
         controller.embed_requested.set()

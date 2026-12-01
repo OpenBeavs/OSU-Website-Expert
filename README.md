@@ -68,7 +68,7 @@ Each run prints a summary, writes it to `--summary-json` if asked, adds it to th
 | Scope | Meaning |
 |---|---|
 | `full` | The crawler's output from a crawl at full limits (5,000 pages, depth 3, or more). |
-| `limited` | A reduced crawl: a trial, a crawl cut short, or `--limited`. |
+| `limited` | A reduced crawl: a trial at lower limits, a crawl that was interrupted (the crawler records this in its output), or `--limited`. |
 | `seeds` | The seed list only. |
 
 ### Freshness

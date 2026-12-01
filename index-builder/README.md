@@ -29,6 +29,7 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 - **Failures fail the run.** The old pipeline exited 0 even when every page failed. Runs with no input, no successes, or too many failures now exit 1.
 - **Crawl failures count.** Pages the crawler could not fetch are added to the failure rate, and a domain it gave up on is reported, so a crawl that lost most of the site cannot be followed by a green integration step.
 - **Runs have a scope.** `full`, `limited`, or `seeds`. Only a full run counts as refreshing the index, so a daily seed-only run can no longer make a stale index look fresh.
+- **The crawler records whether it finished.** `discovered_urls.json` carries `completed` and `stopped_by` in its metadata. A crawl an operator stopped (`stop` or `embed`) is integrated as `limited` whichever command integrates it and however many pages it captured. An output without the field is treated the same way.
 - **A page is never missing mid-update.** New chunks are written before leftover old ones are deleted.
 
 ## Known limit

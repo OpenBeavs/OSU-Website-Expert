@@ -1184,6 +1184,16 @@ def crawl(
         "crawl_metadata": {
             "started_at": crawl_started_at,
             "ended_at":   crawl_ended_at,
+            # Whether the crawl ran to its own end. An operator's "stop" or
+            # "embed" ends it early; integration reads this so a crawl that
+            # was cut short is never counted as a full refresh, even when it
+            # is integrated later by a separate command.
+            "completed":  not controller.stop_requested.is_set(),
+            "stopped_by": (
+                "operator_embed" if controller.embed_requested.is_set()
+                else "operator_stop" if controller.stop_requested.is_set()
+                else None
+            ),
             "seed_urls":  seed_urls,
             "config": {
                 "max_depth":     CRAWL_MAX_DEPTH,

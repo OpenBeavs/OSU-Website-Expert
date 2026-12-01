@@ -142,6 +142,7 @@ def cmd_integrate(args: argparse.Namespace) -> int:
             scope=scope,
             crawl_failed=loaded.crawl_failed,
             crawl_domains_blocked=loaded.crawl_domains_blocked,
+            crawl_interrupted=source == "crawl" and not loaded.crawl_completed,
         )
     except Exception as exc:  # noqa: BLE001 - e.g. the store is unreachable
         return _failed(source, dry_run, f"Run aborted: {exc}", args)
@@ -179,8 +180,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_FAILED
     args.source = "crawl"
     args.crawl_output = str(crawler.DISCOVERED_URLS_FILE)
-    # A crawl the operator cut short with "embed" did not cover the site.
-    args.limited = args.limited or controller.embed_requested.is_set()
+    # A crawl the operator cut short with "embed" did not cover the site. The
+    # crawler has recorded that in its output, which is what decides the scope.
     return cmd_integrate(args)
 
 
@@ -285,8 +286,8 @@ def _add_integrate_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--limited",
         action="store_true",
-        help="Record this run as a limited trial, not a full refresh. Set automatically "
-        "when the crawl ran below the full page or depth limits.",
+        help="Record this run as a limited trial, not a full refresh. A run is limited "
+        "anyway when the crawl was interrupted or ran below the full page or depth limits.",
     )
 
 

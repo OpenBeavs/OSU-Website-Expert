@@ -17,7 +17,10 @@ lost most of the site cannot be reported as a success by the step after it.
 A run's ``scope`` says how much of the site it could have refreshed:
 
 full     the crawler's output from a crawl at full limits
-limited  the crawler's output from a reduced crawl (a trial, or one cut short)
+limited  the crawler's output from a reduced crawl: a trial at lower limits,
+         or a crawl that was interrupted. The crawler records in its output
+         whether it ran to its own end, so this holds however and whenever
+         that output is integrated.
 seeds    the seed list only
 
 Only a full run counts as refreshing the index's knowledge.
@@ -76,6 +79,7 @@ class RunSummary:
 
     # What the crawl lost before integration saw anything.
     crawl_failed: int = 0  # pages the crawler could not fetch
+    crawl_interrupted: bool = False  # the crawl did not run to its own end
     crawl_domains_blocked: list[str] = field(default_factory=list)  # circuit breaker tripped
 
     failures: list[Failure] = field(default_factory=list)
@@ -169,6 +173,8 @@ class RunSummary:
                 ("Chunks deleted", str(self.chunks_deleted)),
             ]
         if self.source == "crawl":
+            if self.crawl_interrupted:
+                rows.append(("Crawl", "interrupted before it finished; not a full refresh"))
             rows.append(("Failed in crawl", str(self.crawl_failed)))
             if self.crawl_domains_blocked:
                 rows.append(("Domains given up", ", ".join(self.crawl_domains_blocked[:10])))

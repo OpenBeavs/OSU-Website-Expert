@@ -79,8 +79,22 @@ class LoadedPages:
         return [str(d) for d in self.crawl_summary.get("domains_circuit_broken") or []]
 
     @property
+    def crawl_completed(self) -> bool:
+        """Whether the crawler recorded that it ran to its own end.
+
+        The crawler writes ``completed`` into its output. An operator's "stop"
+        or "embed" makes it false. An output without the field (written by an
+        older crawler, or by hand) is treated as not completed: a run is a
+        full refresh only when the crawl says so.
+        """
+        return self.crawl_metadata.get("completed") is True
+
+    @property
     def crawl_was_full(self) -> bool:
-        """Whether the crawl ran at limits that could reach the whole site."""
+        """Whether the crawl could have reached the whole site: it ran to its
+        own end, at limits no lower than the full ones."""
+        if not self.crawl_completed:
+            return False
         config = self.crawl_metadata.get("config") or {}
         try:
             return (
