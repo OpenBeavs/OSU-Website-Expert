@@ -16,7 +16,7 @@ The A2A server the OpenBeavs Chat System calls. It searches the index for the pa
 owe_answering_engine/     the agent and its search tool
 agents/osu_rag_agent/     what `adk api_server --a2a` serves: agent.json (the card) and a
                           three-line agent.py that imports the agent
-deploy/                   deploy.py and its Cloud Build config
+deploy/                   deploy.py, its Cloud Build config, and check_reply.py (validates a reply)
 Dockerfile                build from the repository root
 ```
 

@@ -87,7 +87,7 @@ Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/i
 ### Workflows
 
 - `etl.yml`: timer and manual button only (no push trigger). `INGEST_SOURCE` is `seeds` unless the repo variable `OWE_INGEST_SOURCE=crawl` or the manual input says otherwise.
-- `ci.yml`: lock check, ruff, pytest, both image builds, and a container start that checks the agent card.
+- `ci.yml`: lock check, ruff, pytest, both image builds, and a container start that checks the agent card and validates the reply to one question with `answering-engine/deploy/check_reply.py`.
 
 ## Generated files (gitignored)
 

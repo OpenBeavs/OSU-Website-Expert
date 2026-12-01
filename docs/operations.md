@@ -91,7 +91,7 @@ python answering-engine/deploy/deploy.py --project osu-genesis-hub --execute  # 
 Then, with the commands the script prints:
 
 1. Fetch the candidate's card at its tagged URL. It must equal `answering-engine/tests/fixtures/live_agent_card.json`.
-2. Send one question to the candidate's tagged URL (one Gemini call and one Firestore read).
+2. Send one question to the candidate's tagged URL (one Gemini call and one Firestore read), save the response, and check it: `python answering-engine/deploy/check_reply.py reply.json --request-id <the id you sent> --expect answer`.
 3. Promote: `gcloud run services update-traffic osu-rag-agent --to-tags=candidate-<sha>=100 ...`
 4. Ask a question through OpenBeavs.
 
@@ -159,7 +159,7 @@ The first request after idle took 20–33 seconds in the two weeks before 2026-1
 
 ## What could not be verified
 
-- **The container images have never been built.** No Docker on the machine the restructure was done on. The Dockerfiles' install step was rehearsed outside Docker. The container's command was run through the ADK command line on Linux as a non-root user against agent folders that could not be written, and questions were answered. `ci.yml` builds both images, starts the answering engine, sends it a question, and fails on any storage or permission error.
+- **The container images have never been built.** No Docker on the machine the restructure was done on. The Dockerfiles' install step was rehearsed outside Docker. The container's command was run through the ADK command line on Linux as a non-root user against agent folders that could not be written, and questions were answered. `ci.yml` builds both images, starts the answering engine, and sends it a question; the step fails on a transport error, and `check_reply.py` requires a well-formed JSON-RPC reply that stopped for exactly one reason, the container's missing API key.
 - **Cloud Build and `gcloud run deploy --image`** (`deploy.py --execute`) were not run. Plan mode was run against the live service and read it correctly.
 - **The real Firestore and embedding services** were not used by any test. The store classes are tested against an in-memory client that implements only the calls they make.
 - **The installed library versions inside the live image** are inferred from the build date, and confirmed only by the agent card's protocol version (0.3.0).
