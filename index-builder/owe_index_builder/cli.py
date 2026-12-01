@@ -4,7 +4,7 @@
     owe-index-builder integrate --source crawl   integrate the crawler's output
     owe-index-builder integrate --source seeds   integrate the seed list only
     owe-index-builder run                        crawl, then integrate what was crawled
-    owe-index-builder freshness                  exit 1 unless a run finished recently
+    owe-index-builder freshness                  exit 1 unless a full refresh succeeded recently
 
 Add ``--dry-run`` to ``integrate`` or ``run`` to see what would be indexed
 without embedding, writing, or recording hashes. Exit codes are documented in
@@ -31,7 +31,9 @@ from owe_index_builder.integrate.summary import (
     DEFAULT_MAX_FAILURE_RATE,
     EXIT_FAILED,
     EXIT_OK,
-    EXIT_PARTIAL,
+    SCOPE_FULL,
+    SCOPE_LIMITED,
+    SCOPE_SEEDS,
     RunSummary,
 )
 
@@ -118,7 +120,14 @@ def cmd_integrate(args: argparse.Namespace) -> int:
             return _failed(source, dry_run, str(exc), args)
         log.info("Index: Firestore collection %s", settings.collection)
 
-    # 3. Integrate.
+    # 3. Integrate. Pages the crawl lost count against the run, and only a
+    #    crawl at full limits can make this a full refresh.
+    if source == "seeds":
+        scope = SCOPE_SEEDS
+    elif args.limited or not loaded.crawl_was_full:
+        scope = SCOPE_LIMITED
+    else:
+        scope = SCOPE_FULL
     try:
         summary = integrate(
             loaded.pages,
@@ -130,26 +139,31 @@ def cmd_integrate(args: argparse.Namespace) -> int:
             input_failures=loaded.failures,
             empty=loaded.empty,
             thin_skipped=loaded.thin_skipped,
+            scope=scope,
+            crawl_failed=loaded.crawl_failed,
+            crawl_domains_blocked=loaded.crawl_domains_blocked,
         )
     except Exception as exc:  # noqa: BLE001 - e.g. the store is unreachable
         return _failed(source, dry_run, f"Run aborted: {exc}", args)
 
-    summary.crawl = dict(loaded.crawl_metadata.get("summary") or {})
+    summary.crawl = loaded.crawl_summary
     if settings is not None:
         summary.collection = settings.collection
-    code = summary.exit_code(args.max_failure_rate)
 
-    # 4. Record the run in the index, so freshness can be checked there.
+    # 4. Record the run in the index, so freshness can be checked there. A run
+    #    that cannot be recorded is never a clean success, and a failed run
+    #    stays failed: the summary alone decides the exit code, so what is
+    #    printed and what is returned cannot disagree.
     if writer is not None:
         run_id = summary.started_at.replace(":", "").replace("+", "Z")[:17] + uuid.uuid4().hex[:6]
         try:
             writer.record_run(run_id, summary.to_dict(args.max_failure_rate))
         except Exception as exc:  # noqa: BLE001
             log.error("Could not record the run in the index: %s", exc)
-            code = max(code, EXIT_PARTIAL)
+            summary.record_error = str(exc)[:300]
 
     _publish(summary, args)
-    return code
+    return summary.exit_code(args.max_failure_rate)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -165,38 +179,83 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_FAILED
     args.source = "crawl"
     args.crawl_output = str(crawler.DISCOVERED_URLS_FILE)
+    # A crawl the operator cut short with "embed" did not cover the site.
+    args.limited = args.limited or controller.embed_requested.is_set()
     return cmd_integrate(args)
 
 
+def _age_hours(run: dict) -> float:
+    finished = datetime.fromisoformat(run["finished_at"])
+    return (datetime.now(UTC) - finished).total_seconds() / 3600
+
+
+def _describe(run: dict) -> str:
+    return (
+        f"finished {_age_hours(run):.1f}h ago ({run['finished_at']}), "
+        f"status {run.get('status', 'unknown')}, scope {run.get('scope') or 'unknown'}, "
+        f"updated {run.get('updated')}, unchanged {run.get('unchanged')}, "
+        f"failed {run.get('failed')}, failed in crawl {run.get('crawl_failed')}"
+    )
+
+
 def cmd_freshness(args: argparse.Namespace) -> int:
-    """Exit 1 unless a run finished recently enough, with a status that is acceptable."""
+    """Check two separate things, and exit 1 if either is not met.
+
+    Job activity: the index builder ran recently and did not fail.
+    Knowledge freshness: a *full* refresh (the whole crawl, at full limits)
+    succeeded recently. A run that refreshed only the seed list, or a limited
+    trial, proves the job is alive but says nothing about the index's content.
+    """
     try:
         writer = _open_store(IndexSettings.from_env(require_api_key=False))
-        latest = writer.latest_run()
+        runs = [r for r in writer.recent_runs() if r.get("finished_at")]
     except Exception as exc:  # noqa: BLE001 - an unreadable store is itself an alarm
         print(f"STALE: could not read run records: {exc}")
         return EXIT_FAILED
 
-    if not latest or not latest.get("finished_at"):
+    if not runs:
         print("STALE: the index holds no record of a finished index-builder run.")
         return EXIT_FAILED
 
-    finished = datetime.fromisoformat(latest["finished_at"])
-    age_hours = (datetime.now(UTC) - finished).total_seconds() / 3600
-    status = latest.get("status", "unknown")
-    detail = (
-        f"last run finished {age_hours:.1f}h ago ({latest['finished_at']}), status {status}, "
-        f"source {latest.get('source')}, updated {latest.get('updated')}, "
-        f"unchanged {latest.get('unchanged')}, failed {latest.get('failed')}"
+    acceptable = {"ok"} if args.strict else {"ok", "partial"}
+    healthy = True
+
+    latest = runs[0]
+    if _age_hours(latest) > args.max_age_hours:
+        healthy = False
+        print(f"JOB STALE: last run {_describe(latest)}; limit is {args.max_age_hours}h.")
+    elif latest.get("status") not in acceptable:
+        healthy = False
+        print(f"JOB UNHEALTHY: last run {_describe(latest)}.")
+    else:
+        print(f"JOB OK: last run {_describe(latest)}.")
+
+    full = next(
+        (
+            r
+            for r in runs
+            if r.get("scope") == SCOPE_FULL
+            and r.get("status") in acceptable
+            and (r.get("updated") or 0) + (r.get("unchanged") or 0) >= args.min_pages
+        ),
+        None,
     )
-    if age_hours > args.max_age_hours:
-        print(f"STALE: {detail}; limit is {args.max_age_hours}h.")
-        return EXIT_FAILED
-    if status == "failed" or (status == "partial" and args.strict):
-        print(f"UNHEALTHY: {detail}.")
-        return EXIT_FAILED
-    print(f"FRESH: {detail}.")
-    return EXIT_OK
+    if full is None:
+        healthy = False
+        print(
+            f"KNOWLEDGE STALE: none of the last {len(runs)} run(s) was a successful full "
+            f"refresh of at least {args.min_pages} page(s). Seed-only and limited runs "
+            "do not refresh the index."
+        )
+    elif _age_hours(full) > args.max_age_hours:
+        healthy = False
+        print(
+            f"KNOWLEDGE STALE: last full refresh {_describe(full)}; limit is {args.max_age_hours}h."
+        )
+    else:
+        print(f"KNOWLEDGE FRESH: last full refresh {_describe(full)}.")
+
+    return EXIT_OK if healthy else EXIT_FAILED
 
 
 def _add_integrate_options(parser: argparse.ArgumentParser) -> None:
@@ -223,6 +282,12 @@ def _add_integrate_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Do not index pages the crawler marked thin (few words).",
     )
+    parser.add_argument(
+        "--limited",
+        action="store_true",
+        help="Record this run as a limited trial, not a full refresh. Set automatically "
+        "when the crawl ran below the full page or depth limits.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -248,9 +313,18 @@ def build_parser() -> argparse.ArgumentParser:
     integ.set_defaults(func=cmd_integrate)
 
     fresh = commands.add_parser(
-        "freshness", help="Check that a run finished recently (exit 1 if not). Read-only."
+        "freshness",
+        help="Check that the job ran recently AND that a full refresh succeeded recently "
+        "(exit 1 if not). Read-only.",
     )
     fresh.add_argument("--max-age-hours", type=float, default=36.0)
+    fresh.add_argument(
+        "--min-pages",
+        type=int,
+        default=100,
+        help="Pages a run must have indexed or found unchanged to count as a full refresh "
+        "(default: %(default)s).",
+    )
     fresh.add_argument("--strict", action="store_true", help="Treat a partial run as unhealthy.")
     fresh.set_defaults(func=cmd_freshness)
 

@@ -29,7 +29,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.11 or 3.12.
 
 ```bash
 uv sync --all-packages        # installs the exact versions in uv.lock
-uv run pytest                 # 97 tests; offline, no credentials
+uv run pytest                 # offline, no credentials
 uv run ruff check . && uv run ruff format --check .
 ```
 
@@ -39,7 +39,7 @@ To run against real services, copy `.env.example` to `.env`, fill it in, and pas
 
 ```bash
 # Answering engine: the same command the container runs
-uv run --env-file .env adk api_server --a2a --port 8080 answering-engine/agents
+uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
 #   card: http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent-card.json
 #   RPC:  http://127.0.0.1:8080/a2a/osu_rag_agent
 
@@ -48,7 +48,7 @@ uv run owe-index-builder integrate --source crawl --dry-run     # safe: see belo
 uv run --env-file .env owe-index-builder crawl                  # crawls the live site
 uv run --env-file .env owe-index-builder integrate --source crawl
 uv run --env-file .env owe-index-builder run                    # crawl, then integrate
-uv run --env-file .env owe-index-builder freshness              # exit 1 if no recent run
+uv run --env-file .env owe-index-builder freshness              # exit 1 unless a FULL refresh succeeded recently
 ```
 
 `--dry-run` embeds nothing, writes nothing, records no hashes, opens no connection to the store, and needs no credentials. With `--source seeds` it does not fetch the seed pages either. It does **not** make `crawl` or `run` safe: those always request pages from oregonstate.edu.
@@ -57,11 +57,28 @@ uv run --env-file .env owe-index-builder freshness              # exit 1 if no r
 
 | Code | Meaning |
 |---|---|
-| 0 | Every page was indexed or was unchanged. |
-| 1 | Failed: bad configuration, no usable input, nothing succeeded, or more than `--max-failure-rate` (default 10%) of pages failed. |
-| 2 | Partial: some pages failed, within the limit. The rest were indexed. Failed pages are listed in the summary and retried on the next run. |
+| 0 | Every page was crawled and indexed (or was unchanged), and the run was recorded. |
+| 1 | Failed: bad configuration, no usable input, nothing succeeded, or more than `--max-failure-rate` (default 10%) of the pages attempted failed. |
+| 2 | Partial: something went wrong, within the limit. The rest were indexed. What went wrong is listed in the summary; failed pages are retried on the next run. |
 
-Each run prints a summary, writes it to `--summary-json` if asked, adds it to the GitHub run page, and records it in the index (`osu-knowledge-runs`).
+A page counts as failed whether the **crawl** could not fetch it or **integration** could not chunk, embed, or store it, and the rate is taken over every page attempted. A crawl that lost most of the site therefore fails the run, even if the few pages it did capture were indexed perfectly. A domain the crawler gave up on, or a run that could not be recorded, makes the run partial at best. The printed status and the exit code come from the same calculation and cannot disagree.
+
+Each run prints a summary, writes it to `--summary-json` if asked, adds it to the GitHub run page, and records it in the index (`osu-knowledge-runs`) with its **scope**:
+
+| Scope | Meaning |
+|---|---|
+| `full` | The crawler's output from a crawl at full limits (5,000 pages, depth 3, or more). |
+| `limited` | A reduced crawl: a trial, a crawl cut short, or `--limited`. |
+| `seeds` | The seed list only. |
+
+### Freshness
+
+`owe-index-builder freshness` answers two different questions and exits 1 unless both are yes:
+
+- **Is the job alive?** A run finished within `--max-age-hours` (default 36) and did not fail.
+- **Is the knowledge fresh?** A `full` run succeeded within that time and covered at least `--min-pages` pages (default 100).
+
+A seed-only or limited run keeps the job alive but never makes the knowledge fresh. That is the case the old setup hid for months: a green daily job that refreshed one page.
 
 ## Dependencies
 

@@ -48,6 +48,6 @@ class IndexWriter(Protocol):
         """Store one index-builder run's summary (what a freshness check reads)."""
         ...
 
-    def latest_run(self) -> dict[str, Any] | None:
-        """The most recently finished run's summary, or ``None`` if none is recorded."""
+    def recent_runs(self, limit: int = 60) -> list[dict[str, Any]]:
+        """The most recently finished runs' summaries, newest first."""
         ...

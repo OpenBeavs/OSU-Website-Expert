@@ -30,6 +30,13 @@ USER_AGENT = (
 )
 
 
+# A crawl at these limits or above could have reached the whole site. They are
+# the crawler's defaults and the scheduled workflow's. A crawl below either one
+# is a trial, and integrating it does not count as refreshing the index.
+FULL_CRAWL_MAX_PAGES = 5000
+FULL_CRAWL_MAX_DEPTH = 3
+
+
 class SourceError(RuntimeError):
     """The input cannot be used at all (missing, unreadable, or empty)."""
 
@@ -56,6 +63,32 @@ class LoadedPages:
     empty: int = 0  # entries with no text to index
     thin_skipped: int = 0
     crawl_metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def crawl_summary(self) -> dict[str, Any]:
+        return dict(self.crawl_metadata.get("summary") or {})
+
+    @property
+    def crawl_failed(self) -> int:
+        """Pages the crawler tried and could not fetch."""
+        return int(self.crawl_summary.get("pages_failed") or 0)
+
+    @property
+    def crawl_domains_blocked(self) -> list[str]:
+        """Domains the crawler gave up on; their remaining pages were never tried."""
+        return [str(d) for d in self.crawl_summary.get("domains_circuit_broken") or []]
+
+    @property
+    def crawl_was_full(self) -> bool:
+        """Whether the crawl ran at limits that could reach the whole site."""
+        config = self.crawl_metadata.get("config") or {}
+        try:
+            return (
+                int(config.get("max_pages") or 0) >= FULL_CRAWL_MAX_PAGES
+                and int(config.get("max_depth") or 0) >= FULL_CRAWL_MAX_DEPTH
+            )
+        except (TypeError, ValueError):
+            return False
 
 
 def read_url_list(path: Path) -> list[str]:

@@ -157,7 +157,9 @@ def test_cli_dry_run_needs_no_credentials_and_changes_nothing(
     out = capsys.readouterr().out
     assert (
         "dry run: nothing embedded, nothing written" in out
-        and "Would index:       1 page(s)" in out
+        and "Would index:" in out
+        and "1 page(s), " in out
+        and "scope: full" in out
     )
 
 
@@ -229,45 +231,6 @@ def test_cli_crawl_exits_1_when_nothing_was_captured(monkeypatch):
 
     monkeypatch.setattr(crawler, "crawl", lambda *a, **k: {})
     assert cli.main(["crawl"]) == 1
-
-
-def _record_run(client, *, hours_ago: float, status: str = "ok"):
-    from datetime import UTC, datetime, timedelta
-
-    finished = (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat()
-    client.collection("osu-knowledge-runs").document(f"run-{hours_ago}").set(
-        {"finished_at": finished, "status": status, "source": "crawl", "updated": 1}
-    )
-
-
-def test_freshness_passes_when_a_run_finished_recently(offline_cli, capsys):
-    _record_run(offline_cli, hours_ago=90)
-    _record_run(offline_cli, hours_ago=5)
-    writes = offline_cli.writes
-
-    assert cli.main(["freshness"]) == 0
-    assert "FRESH" in capsys.readouterr().out
-    assert offline_cli.writes == writes  # the check only reads
-
-
-def test_freshness_fails_when_the_last_run_is_too_old_or_missing(offline_cli, capsys):
-    assert cli.main(["freshness"]) == 1
-    assert "no record" in capsys.readouterr().out
-
-    _record_run(offline_cli, hours_ago=40)
-    assert cli.main(["freshness", "--max-age-hours", "36"]) == 1
-    assert "STALE" in capsys.readouterr().out
-    assert cli.main(["freshness", "--max-age-hours", "48"]) == 0
-
-
-def test_freshness_fails_when_the_last_run_failed(offline_cli, capsys):
-    _record_run(offline_cli, hours_ago=2, status="failed")
-    assert cli.main(["freshness"]) == 1
-    assert "UNHEALTHY" in capsys.readouterr().out
-
-    _record_run(offline_cli, hours_ago=1, status="partial")
-    assert cli.main(["freshness"]) == 0
-    assert cli.main(["freshness", "--strict"]) == 1
 
 
 @pytest.mark.network

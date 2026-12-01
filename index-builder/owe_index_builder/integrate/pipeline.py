@@ -112,6 +112,9 @@ def integrate(
     input_failures: Iterable[InputFailure] = (),
     empty: int = 0,
     thin_skipped: int = 0,
+    scope: str = "",
+    crawl_failed: int = 0,
+    crawl_domains_blocked: Iterable[str] = (),
 ) -> RunSummary:
     """Integrate ``pages`` and return what happened. Never raises for a single page."""
     if not dry_run and (embedder is None or writer is None):
@@ -124,6 +127,9 @@ def integrate(
         index_fingerprint=fingerprint,
         empty=empty,
         thin_skipped=thin_skipped,
+        scope=scope,
+        crawl_failed=crawl_failed,
+        crawl_domains_blocked=list(crawl_domains_blocked),
     )
 
     # One entry per URL; a later duplicate would only overwrite the earlier one.

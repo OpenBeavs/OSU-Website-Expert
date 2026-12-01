@@ -188,9 +188,7 @@ class FirestoreIndexWriter:
     def record_run(self, run_id: str, summary: Mapping[str, Any]) -> None:
         self._runs.document(run_id).set(dict(summary))
 
-    def latest_run(self) -> dict[str, Any] | None:
-        """The most recently finished run's summary, or ``None`` if none is recorded."""
-        query = self._runs.order_by("finished_at", direction="DESCENDING").limit(1)
-        for doc in query.stream():
-            return doc.to_dict() or {}
-        return None
+    def recent_runs(self, limit: int = 60) -> list[dict[str, Any]]:
+        """The most recently finished runs' summaries, newest first."""
+        query = self._runs.order_by("finished_at", direction="DESCENDING").limit(limit)
+        return [doc.to_dict() or {} for doc in query.stream()]

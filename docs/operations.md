@@ -49,11 +49,16 @@ Roll back: revert the merge commit. The two new collections can stay; nothing re
 
 ### 2. Confirm the first scheduled run
 
-Open the run. Its summary page shows a table: status, source `seeds`, pages offered 1, updated 1 (or unchanged 1 from the second day on). Then:
+Open the run. Its summary page shows a table: status, source `seeds (scope: seeds)`, pages offered 1, updated 1 (or unchanged 1 from the second day on). Then:
 
 ```bash
-uv run --env-file .env owe-index-builder freshness     # prints FRESH and the run's counts
+uv run --env-file .env owe-index-builder freshness
+# JOB OK: last run finished ...h ago, status ok, scope seeds ...
+# KNOWLEDGE STALE: none of the last N run(s) was a successful full refresh ...
+# (exit 1)
 ```
+
+Exit 1 is the correct answer at this point: the job is alive, and the index is still nine months old. It turns to `KNOWLEDGE FRESH` only after step 3.
 
 ### 3. Turn on real ingestion (a production decision)
 
@@ -66,8 +71,8 @@ What the first full run does: with no stored hashes yet, it embeds every crawled
    gcloud firestore export gs://<a-bucket-in-nam5>/owe-backup-$(date +%F) \
      --collection-ids=osu-knowledge --project=osu-genesis-hub
    ```
-2. Trial: Run workflow with `ingest_source: crawl`, `crawl_max_pages: 50`, `dry_run: false`. Check the summary, then ask the live agent about one of those pages.
-3. Full run: Run workflow with `ingest_source: crawl` and default limits.
+2. Trial: Run workflow with `ingest_source: crawl`, `crawl_max_pages: 50`, `dry_run: false`. Check the summary, then ask the live agent about one of those pages. The run is recorded with scope `limited`, so it does not count as a refresh.
+3. Full run: Run workflow with `ingest_source: crawl` and default limits. Look at "Failed in crawl" and "Failure rate" in its summary first on a dry run: the run fails when more than 10% of the pages attempted fail, crawl failures included. The site's normal rate of unreachable pages has not been measured, so the limit (`--max-failure-rate`) may need setting from what that dry run shows. `owe-index-builder freshness` should then print `KNOWLEDGE FRESH`.
 4. Make it the schedule's behaviour: repository Settings → Secrets and variables → Actions → Variables → `OWE_INGEST_SOURCE` = `crawl`.
 
 Roll back: delete the `OWE_INGEST_SOURCE` variable; the schedule returns to `seeds`. Chunks already rewritten hold newer text from the same pages, embedded with the same model, so the answering engine is unaffected by a rollback. To restore the old content exactly, import the backup from step 1.
@@ -144,7 +149,7 @@ The database is shared with other collections, so agree this with their owners.
 
 The failure that went unnoticed was silence: a green schedule that refreshed nothing. Two checks cover it.
 
-- **Run records.** Every real run writes its outcome to `osu-knowledge-runs`. `owe-index-builder freshness --max-age-hours 36` exits 1 if no run finished in time or the last one failed. To alarm on it, add a small scheduled workflow that runs that command with the same secrets as the embed job; GitHub emails the person who last enabled the schedule when it fails.
+- **Run records.** Every real run writes its outcome and its scope to `osu-knowledge-runs`. `owe-index-builder freshness --max-age-hours 36` checks two things separately: that the job ran in time without failing, and that a *full* refresh succeeded in time. Seed-only runs and limited trials satisfy the first and never the second. To alarm on it, add a small scheduled workflow that runs that command with the same secrets as the embed job; GitHub emails the person who last enabled the schedule when it fails. Add it only after step 3, or it will (correctly) fail every day.
 - **The schedule itself.** GitHub disables scheduled workflows in a public repository after 60 days without repository activity. It was last re-enabled on 2026-11-18. Any push, including merging this work, restarts the count. Check with:
   `curl -s https://api.github.com/repos/OpenBeavs/OSU-Website-Expert/actions/workflows | grep '"state"'`
 
@@ -154,7 +159,7 @@ The first request after idle took 20–33 seconds in the two weeks before 2026-1
 
 ## What could not be verified
 
-- **The container images have never been built.** No Docker on the machine the restructure was done on. The Dockerfiles' install step was rehearsed outside Docker, and the server was started locally with the container's command. `ci.yml` builds both images and starts the answering engine on every pull request.
+- **The container images have never been built.** No Docker on the machine the restructure was done on. The Dockerfiles' install step was rehearsed outside Docker. The container's command was run through the ADK command line on Linux as a non-root user against agent folders that could not be written, and questions were answered. `ci.yml` builds both images, starts the answering engine, sends it a question, and fails on any storage or permission error.
 - **Cloud Build and `gcloud run deploy --image`** (`deploy.py --execute`) were not run. Plan mode was run against the live service and read it correctly.
 - **The real Firestore and embedding services** were not used by any test. The store classes are tested against an in-memory client that implements only the calls they make.
 - **The installed library versions inside the live image** are inferred from the build date, and confirmed only by the agent card's protocol version (0.3.0).

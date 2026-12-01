@@ -17,9 +17,9 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 | `owe-index-builder integrate --source crawl` | Integrate every page in the crawl output. |
 | `owe-index-builder integrate --source seeds` | Fetch and integrate only the seed URLs. |
 | `owe-index-builder run` | Crawl, then integrate what was crawled. Accepts the interactive crawl commands (`stop`, `embed`, `skip ...`). |
-| `owe-index-builder freshness` | Read-only. Exit 1 unless a run finished within `--max-age-hours` (default 36) and did not fail. |
+| `owe-index-builder freshness` | Read-only. Exit 1 unless the job ran within `--max-age-hours` (default 36) without failing **and** a `full` refresh of at least `--min-pages` pages succeeded in that time. |
 
-`integrate` and `run` take `--dry-run`, `--max-failure-rate`, `--summary-json`, `--workers`, and `--skip-thin`. Exit codes are 0 ok, 1 failed, 2 partial; see the root README.
+`integrate` and `run` take `--dry-run`, `--max-failure-rate`, `--summary-json`, `--workers`, `--skip-thin`, and `--limited`. Exit codes are 0 ok, 1 failed, 2 partial; see the root README.
 
 ## What changed from `etl_pipeline.py`
 
@@ -27,6 +27,8 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 - **Hashes moved from `url_hashes.json` into the index.** The file lived on the runner's disk and started empty on every run.
 - **A dry run changes nothing.** The old one saved hashes for pages it had not indexed, so a later real run on the same machine skipped them.
 - **Failures fail the run.** The old pipeline exited 0 even when every page failed. Runs with no input, no successes, or too many failures now exit 1.
+- **Crawl failures count.** Pages the crawler could not fetch are added to the failure rate, and a domain it gave up on is reported, so a crawl that lost most of the site cannot be followed by a green integration step.
+- **Runs have a scope.** `full`, `limited`, or `seeds`. Only a full run counts as refreshing the index, so a daily seed-only run can no longer make a stale index look fresh.
 - **A page is never missing mid-update.** New chunks are written before leftover old ones are deleted.
 
 ## Known limit

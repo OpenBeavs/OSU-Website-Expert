@@ -46,17 +46,17 @@ uv run owe-index-builder integrate --source crawl             # WRITES the index
 uv run owe-index-builder integrate --source seeds             # WRITES the index (seed URLs only)
 uv run owe-index-builder crawl                                # requests pages from the LIVE site
 uv run owe-index-builder run                                  # crawl + integrate
-uv run owe-index-builder freshness                            # read-only; exit 1 if no recent run
+uv run owe-index-builder freshness                            # read-only; exit 1 unless a FULL refresh succeeded recently
 uv run python index-builder/tools/visualize.py --no-open      # graph.html from discovered_urls.json
 
 # Answering engine (the container's command)
-uv run --env-file .env adk api_server --a2a --port 8080 answering-engine/agents
+uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
 
 # Deploy (plan only unless --execute; never sets env vars, IAM, or traffic)
 python answering-engine/deploy/deploy.py
 ```
 
-Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/integrate/summary.py`).
+Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/integrate/summary.py`). `RunSummary.exit_code()` is the only place the outcome is decided; never adjust the code after the fact. Crawl failures count toward the failure rate. Each run records a scope (`full`, `limited`, `seeds`); only `full` runs count as refreshing the index.
 
 ## Architecture
 
@@ -65,7 +65,7 @@ Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/i
 - `config.py`: the embedding constants and `IndexSettings.from_env()` (`GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`).
 - `schema.py`: chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`.
 - `embedding.py`: `GenAIEmbedder`, used for pages and questions alike; refuses vectors that are not 768-dimensional.
-- `firestore_store.py`: `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter` (`replace_page`, `load_page_states`, `record_run`, `latest_run`). `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
+- `firestore_store.py`: `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`). `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
 - Collections: `osu-knowledge` (chunks), `osu-knowledge-pages` (hashes), `osu-knowledge-runs` (run summaries).
 
 ### Index builder (`index-builder/owe_index_builder/`)
@@ -81,6 +81,7 @@ Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/i
 
 - `owe_answering_engine/search.py`: `search_osu_knowledge(query, top_k=5)`; clients are created on first use.
 - `owe_answering_engine/agent.py`: `root_agent` (`osu_rag_agent`, `gemini-2.5-flash`).
+- The container runs `adk api_server --a2a --no_use_local_storage`: sessions stay in memory, because the image's user cannot write `/app/agents`. The contract tests build their app from the Dockerfile's `CMD`, so keep the two in step.
 - Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/live_agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
 
 ### Workflows

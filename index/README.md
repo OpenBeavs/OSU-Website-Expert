@@ -13,7 +13,7 @@ The OWE's knowledge index: chunks of oregonstate.edu pages with their embeddings
 |---|---|---|
 | `osu-knowledge` | chunk; ID `{md5(url)[:12]}#{chunk_index}` | `url`, `title`, `text`, `last_crawled`, `url_hash`, `chunk_index`, `embedding` |
 | `osu-knowledge-pages` | indexed page; ID `sha256(url)` | `url`, `content_hash`, `index_fingerprint`, `chunk_count`, `last_indexed` |
-| `osu-knowledge-runs` | index-builder run | the run summary: `status`, `finished_at`, counts, failures |
+| `osu-knowledge-runs` | index-builder run | the run summary: `status`, `scope` (`full`, `limited`, `seeds`), `finished_at`, counts, crawl losses, failures |
 
 The chunk collection's shape and IDs are unchanged from before the restructure, so the existing index stays valid. The other two collections are new and are created by the first real run; they need no index definition. The answering engine never reads them.
 

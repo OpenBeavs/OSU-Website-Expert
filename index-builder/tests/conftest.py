@@ -52,16 +52,32 @@ def crawl_entry(text: str, title: str = "Page", thin: bool = False) -> dict:
     }
 
 
+FULL_CRAWL_CONFIG = {"max_pages": 5000, "max_depth": 3}
+
+
 @pytest.fixture
 def crawl_output(tmp_path):
-    """Write a crawler-format file and return its path."""
+    """Write a crawler-format file and return its path.
 
-    def write(urls: dict, name: str = "discovered_urls.json") -> Path:
+    By default it describes a clean crawl at full limits. Pass ``summary`` or
+    ``config`` to describe a crawl that lost pages or was a reduced trial.
+    """
+
+    def write(
+        urls: dict,
+        name: str = "discovered_urls.json",
+        *,
+        summary: dict | None = None,
+        config: dict | None = None,
+    ) -> Path:
         path = tmp_path / name
         path.write_text(
             json.dumps(
                 {
-                    "crawl_metadata": {"summary": {"pages_crawled": len(urls), "pages_failed": 0}},
+                    "crawl_metadata": {
+                        "config": FULL_CRAWL_CONFIG if config is None else config,
+                        "summary": summary or {"pages_crawled": len(urls), "pages_failed": 0},
+                    },
                     "urls": urls,
                 }
             ),
