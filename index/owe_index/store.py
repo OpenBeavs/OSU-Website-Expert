@@ -1,0 +1,53 @@
+"""The two sides of the store.
+
+The answering engine is given an ``IndexReader``, which can only search. The
+index builder is given an ``IndexWriter``. A change of store (Firestore today)
+is a new implementation of these two interfaces and nothing else.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol, runtime_checkable
+
+from owe_index.schema import PageState, SearchHit
+
+
+@dataclass(frozen=True)
+class ReplaceResult:
+    written: int
+    deleted: int
+
+
+@runtime_checkable
+class IndexReader(Protocol):
+    def search(self, query_vector: Sequence[float], top_k: int) -> list[SearchHit]: ...
+
+
+@runtime_checkable
+class IndexWriter(Protocol):
+    def load_page_states(self) -> dict[str, PageState]:
+        """Every indexed page's stored state, keyed by URL."""
+        ...
+
+    def replace_page(
+        self,
+        *,
+        url: str,
+        title: str,
+        chunks: Sequence[str],
+        embeddings: Sequence[Sequence[float]],
+        content_hash: str,
+        index_fingerprint: str,
+    ) -> ReplaceResult:
+        """Make the index hold exactly these chunks for the page, then record its hash."""
+        ...
+
+    def record_run(self, run_id: str, summary: Mapping[str, Any]) -> None:
+        """Store one index-builder run's summary (what a freshness check reads)."""
+        ...
+
+    def latest_run(self) -> dict[str, Any] | None:
+        """The most recently finished run's summary, or ``None`` if none is recorded."""
+        ...

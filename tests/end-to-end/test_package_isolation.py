@@ -1,0 +1,132 @@
+"""The structure's rules, checked against the source and the lock file.
+
+1. Neither deployable imports the other; both may import the index.
+2. The embedding model and vector size are written down once, in the index.
+3. The answering engine's dependencies include nothing from the scraper.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+PACKAGES = {
+    "owe_index": REPO / "index" / "owe_index",
+    "owe_index_builder": REPO / "index-builder" / "owe_index_builder",
+    "owe_answering_engine": REPO / "answering-engine" / "owe_answering_engine",
+}
+AGENT_DIR = REPO / "answering-engine" / "agents"
+# ODK is a separate expert left in place for now; it is not part of the OWE's
+# packages and is excluded from these rules. See docs/odk-coupling.md.
+ODK = ("odk_agent", "odk_dashboard", "odk_pipeline.py")
+
+
+def imported_modules(folder: Path) -> set[str]:
+    names: set[str] = set()
+    for path in folder.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names.add(node.module.split(".")[0])
+    return names
+
+
+def test_the_index_imports_neither_deployable():
+    assert not imported_modules(PACKAGES["owe_index"]) & {
+        "owe_index_builder",
+        "owe_answering_engine",
+    }
+
+
+def test_the_index_builder_does_not_import_the_answering_engine():
+    imports = imported_modules(PACKAGES["owe_index_builder"])
+    assert "owe_answering_engine" not in imports
+    assert "google.adk" not in imports and "a2a" not in imports
+
+
+def test_the_answering_engine_does_not_import_the_index_builder_or_scraper_libraries():
+    imports = imported_modules(PACKAGES["owe_answering_engine"]) | imported_modules(AGENT_DIR)
+    assert "owe_index_builder" not in imports
+    assert not imports & {
+        "bs4",
+        "requests",
+        "lxml",
+        "tiktoken",
+        "langchain_text_splitters",
+        "playwright",
+    }
+
+
+def test_only_the_index_talks_to_firestore_and_the_embedding_service():
+    for name in ("owe_index_builder", "owe_answering_engine"):
+        source = "\n".join(p.read_text(encoding="utf-8") for p in PACKAGES[name].rglob("*.py"))
+        assert "google.cloud" not in source, f"{name} imports Firestore directly"
+        assert "from google import genai" not in source, f"{name} calls the embedding API directly"
+        assert "embed_content" not in source
+
+
+def test_the_embedding_model_and_size_are_defined_once():
+    definitions = []
+    for path in REPO.rglob("*.py"):
+        relative = path.relative_to(REPO).as_posix()
+        if relative.startswith((".venv/", "tests/", *ODK)) or "/tests/" in relative:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"gemini-embedding|text-embedding", line) and not line.lstrip().startswith(
+                "#"
+            ):
+                definitions.append(f"{relative}:{number}")
+            if re.match(r"\s*EMBEDDING_(MODEL|DIMENSION)\s*=", line):
+                definitions.append(f"{relative}:{number}")
+    files = {entry.rsplit(":", 1)[0] for entry in definitions}
+    assert files == {"index/owe_index/config.py"}, definitions
+    assert len(set(definitions)) == 2, definitions
+
+
+def _locked_dependencies(package: str) -> set[str]:
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+    result = subprocess.run(
+        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-workspace",
+         "--package", package],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return {
+        re.split(r"[=<>!~ ;\[]", line, maxsplit=1)[0].lower()
+        for line in result.stdout.splitlines()
+        if line and not line.startswith(("#", " ", "-"))
+    }
+
+
+def test_the_answering_engine_image_carries_no_scraper_dependencies():
+    locked = _locked_dependencies("owe-answering-engine")
+    assert "google-adk" in locked and "a2a-sdk" in locked
+    assert not locked & {
+        "beautifulsoup4", "lxml", "playwright", "tiktoken", "langchain-text-splitters",
+    }  # fmt: skip
+
+
+def test_the_index_builder_carries_no_agent_framework():
+    locked = _locked_dependencies("owe-index-builder")
+    assert "beautifulsoup4" in locked and "tiktoken" in locked
+    assert not locked & {"google-adk", "a2a-sdk", "fastapi", "uvicorn"}
+
+
+def test_the_lock_file_pins_the_a2a_contract_production_serves():
+    lock = (REPO / "uv.lock").read_text(encoding="utf-8")
+    assert re.search(r'name = "google-adk"\nversion = "1\.31\.1"', lock)
+    assert re.search(r'name = "a2a-sdk"\nversion = "0\.3\.\d+"', lock)
+
+
+def test_odk_was_left_in_place():
+    for name in ODK:
+        assert (REPO / name).exists(), f"{name} should not have been moved or removed"

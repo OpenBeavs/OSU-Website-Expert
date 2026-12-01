@@ -1,0 +1,18 @@
+# The OWE's index contract. Both deployables import it, so the embedding
+# model, vector size, document fields, and store calls are defined once.
+[project]
+name = "owe-index"
+version = "0.1.0"
+description = "OWE knowledge index: embedding settings, document schema, store access"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "google-genai>=1.5.0",
+    "google-cloud-firestore>=2.19.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["owe_index"]

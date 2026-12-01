@@ -1,0 +1,60 @@
+# Workspace root. It is not a package: it only ties the three OWE packages to
+# one lock file (uv.lock) so every environment and image resolves the same
+# versions. See README.md, "Dependencies".
+[project]
+name = "osu-website-expert"
+version = "0.0.0"
+description = "OSU Website Expert (OWE): index, index builder, answering engine"
+requires-python = ">=3.11,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+# Resolve as of the day the live answering service was last built, so a rebuilt
+# image gets the library versions production already runs. Move this date
+# forward deliberately (then `uv lock --upgrade`) when upgrading dependencies.
+exclude-newer = "2026-04-25T00:00:00Z"
+
+[tool.uv.workspace]
+members = ["index", "index-builder", "answering-engine"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "httpx>=0.27",
+]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib -ra -m 'not network'"
+testpaths = ["index/tests", "index-builder/tests", "answering-engine/tests", "tests/end-to-end"]
+filterwarnings = [
+    "ignore::FutureWarning:google.*",
+    "ignore::DeprecationWarning:authlib.*",
+    "ignore::authlib.deprecate.AuthlibDeprecationWarning",
+    "ignore::UserWarning:google.adk.*",
+    "ignore:.*EXPERIMENTAL.*:UserWarning",
+]
+markers = [
+    "network: needs internet access (deselected by default in CI; run with -m network)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# ODK is a separate expert left untouched by the restructure; the crawler and
+# crawl-graph tool were moved verbatim and are not reformatted here.
+extend-exclude = [
+    "odk_agent",
+    "odk_dashboard",
+    "odk_pipeline.py",
+    "index-builder/owe_index_builder/scrape/crawler.py",
+    "index-builder/tools/visualize.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["owe_index", "owe_index_builder", "owe_answering_engine"]

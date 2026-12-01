@@ -1,0 +1,40 @@
+{
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "text"
+  ],
+  "defaultOutputModes": [
+    "text"
+  ],
+  "description": "An Oregon State University expert agent that answers questions using a RAG knowledge base of oregonstate.edu content.",
+  "name": "osu_rag_agent",
+  "preferredTransport": "JSONRPC",
+  "protocolVersion": "0.3.0",
+  "skills": [
+    {
+      "description": "Search the Oregon State University knowledge base for information about admissions, academics, financial aid, housing, campus resources, and other OSU topics.",
+      "examples": [
+        "What are the admissions requirements for Oregon State University?",
+        "How do I apply for financial aid at OSU?",
+        "What majors does Oregon State offer in engineering?",
+        "Tell me about housing options at OSU",
+        "Who is the president of Oregon State University?"
+      ],
+      "id": "osu-knowledge-search",
+      "name": "OSU Knowledge Search",
+      "tags": [
+        "osu",
+        "oregon-state",
+        "university",
+        "education",
+        "rag",
+        "search"
+      ]
+    }
+  ],
+  "url": "https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent",
+  "version": "1.0.0"
+}
