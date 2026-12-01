@@ -37,7 +37,16 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8080
 
-# The same command as before the restructure, and the one to run locally:
+# Serves:
 #   /a2a/osu_rag_agent                               (JSON-RPC endpoint)
 #   /a2a/osu_rag_agent/.well-known/agent-card.json   (agent card)
-CMD ["adk", "api_server", "--port=8080", "--host=0.0.0.0", "--a2a", "/app/agents"]
+#
+# --no_use_local_storage keeps sessions in memory. Without it, ADK writes a
+# session database under the agents folder, which this image deliberately
+# leaves owned by root and read-only to appuser: the card would be served but
+# every question would fail. ADK already switches to in-memory sessions by
+# itself on Cloud Run; the flag makes every other host behave the same way.
+# OpenBeavs starts a fresh conversation on each request, so nothing is lost.
+#
+# tests/test_a2a_contract.py builds its app from this exact command.
+CMD ["adk", "api_server", "--port=8080", "--host=0.0.0.0", "--a2a", "--no_use_local_storage", "/app/agents"]

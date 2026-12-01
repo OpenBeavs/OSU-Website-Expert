@@ -24,3 +24,4 @@ odk_pipeline.py
 docs
 tests
 **/tests
+**/.adk

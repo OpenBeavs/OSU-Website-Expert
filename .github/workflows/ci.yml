@@ -74,4 +74,20 @@ jobs:
           print("Agent card matches production.")
           EOF
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent.json)" = "404"
+
+          # Serving the card is not enough: the container runs as a user who
+          # cannot write /app/agents, and a question is what touches session
+          # storage. With no credentials the model call fails, which is
+          # expected here; a storage or permission error is not.
+          curl -s -X POST http://127.0.0.1:8080/a2a/osu_rag_agent \
+            -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","id":"ci","method":"message/send","params":{"message":{"kind":"message","messageId":"ci-1","role":"user","parts":[{"kind":"text","text":"ping"}]}}}' \
+            -o reply.json || true
+          cat reply.json || true
+          docker logs engine > engine.log 2>&1
+          if grep -nE "PermissionError|Permission denied|unable to open database|readonly database|Read-only file system" engine.log; then
+            echo "::error::The answering engine hit a storage or permission error while handling a question."
+            exit 1
+          fi
+          docker exec engine sh -c 'test ! -e /app/agents/.adk && test ! -e /app/agents/osu_rag_agent/.adk'
           docker rm -f engine

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -17,6 +18,9 @@ ENGINE_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_DIR = ENGINE_ROOT / "agents"
 FIXTURES = Path(__file__).parent / "fixtures"
 SETTINGS = IndexSettings(project_id="test-project", api_key="unused")
+
+DOCKERFILE = ENGINE_ROOT / "Dockerfile"
+CONTAINER_AGENTS_DIR = "/app/agents"
 
 DINING_URL = "https://dining.oregonstate.edu/hours"
 ANSWER = f"Beaver Bytes Cafe opens at 7:15 am on weekdays. {DINING_URL}"
@@ -92,3 +96,45 @@ def scripted_model(monkeypatch):
     model = ScriptedLlm(requests=[])
     monkeypatch.setattr(root_agent, "model", model)
     return model
+
+
+def container_command() -> list[str]:
+    """The Dockerfile's CMD, as the list of arguments the container runs."""
+    lines = [
+        line
+        for line in DOCKERFILE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("CMD ")
+    ]
+    assert len(lines) == 1, "expected exactly one CMD in the answering engine's Dockerfile"
+    command = json.loads(lines[0].removeprefix("CMD "))
+    assert command[:2] == ["adk", "api_server"] and command[-1] == CONTAINER_AGENTS_DIR
+    return command
+
+
+def build_container_app(agents_dir: Path, monkeypatch):
+    """Build the app by running the container's own command through the ADK CLI.
+
+    Only two things differ from the container: the agents folder is
+    ``agents_dir`` instead of ``/app/agents``, and the server is captured
+    instead of started. Every flag is parsed and applied by ADK itself, so a
+    flag ADK does not know, or one that changes how sessions are stored, shows
+    up here.
+    """
+    from google.adk.cli import cli_tools_click
+
+    captured = []
+    monkeypatch.setattr(
+        cli_tools_click.uvicorn.Server, "run", lambda self: captured.append(self.config.app)
+    )
+    # ADK switches storage by itself when it detects these hosts; tests must
+    # exercise the Dockerfile's flags, not the machine they happen to run on.
+    for name in ("K_SERVICE", "KUBERNETES_SERVICE_HOST", "ADK_DISABLE_LOCAL_STORAGE"):
+        monkeypatch.delenv(name, raising=False)
+
+    arguments = container_command()[1:-1] + [str(agents_dir)]
+    try:
+        cli_tools_click.main(arguments, standalone_mode=False)
+    except SystemExit as exit_:  # click exits on a bad flag
+        raise AssertionError(f"`adk {' '.join(arguments)}` exited with {exit_.code}") from exit_
+    assert len(captured) == 1, "the ADK CLI did not start a server"
+    return captured[0]

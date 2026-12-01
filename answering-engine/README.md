@@ -25,10 +25,12 @@ The folder name `osu_rag_agent` is the A2A address. OpenBeavs' Agent Registry li
 ## Run locally
 
 ```bash
-uv run --env-file .env adk api_server --a2a --port 8080 answering-engine/agents
+uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
 ```
 
 This is the container's command. The earlier `run_a2a.py` served a different card at a different address and was removed.
+
+`--no_use_local_storage` keeps sessions in memory. Without it, ADK creates a session database under `agents/osu_rag_agent/.adk/` on the first question. The image runs as a user who cannot write there, so the card would be served while every question failed. (On Cloud Run, ADK switches to in-memory sessions by itself; the flag makes every other host behave the same.) OpenBeavs starts a fresh conversation on each request, so in-memory sessions lose nothing.
 
 ## Deploy
 
