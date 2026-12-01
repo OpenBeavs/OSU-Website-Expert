@@ -5,10 +5,8 @@ on:
   schedule:
     - cron: "0 6 * * *"
 
-  # Config changes take effect immediately on push to main
-  push:
-    branches:
-      - main
+  # A push to main no longer starts a run: merging code must never start a
+  # crawl of the live site. Use the timer or the "Run workflow" button.
 
   # Allow manual runs from the GitHub Actions UI
   workflow_dispatch:
