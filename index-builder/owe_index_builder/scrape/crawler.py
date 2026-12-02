@@ -1073,6 +1073,9 @@ def crawl(
                                     " — domain blocked, %d queued URLs drained",
                                     domain, consec, result.status_code, drained,
                                 )
+                    # A failed fetch frees a worker too. Refill it before
+                    # continuing, or a batch of errors strands queued URLs.
+                    _submit_pending()
                     continue
 
                 # ── Successful HTML page ────────────────────────────────────

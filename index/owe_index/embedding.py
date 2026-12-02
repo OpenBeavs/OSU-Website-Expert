@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from threading import Lock
 from typing import Any, Protocol, runtime_checkable
 
 from owe_index.config import EMBEDDING_BATCH_SIZE, EMBEDDING_DIMENSION, EMBEDDING_MODEL
@@ -36,13 +37,17 @@ class GenAIEmbedder:
     def __init__(self, api_key: str = "", *, client: Any | None = None) -> None:
         self._api_key = api_key
         self._client = client
+        self._client_lock = Lock()
 
     def _get_client(self) -> Any:
-        if self._client is None:
-            from google import genai  # imported on first use to keep start-up fast
+        # Workers share this lazy client. Losing a concurrent constructor's
+        # client can close its transport while an embedding request uses it.
+        with self._client_lock:
+            if self._client is None:
+                from google import genai  # imported on first use to keep start-up fast
 
-            self._client = genai.Client(api_key=self._api_key)
-        return self._client
+                self._client = genai.Client(api_key=self._api_key)
+            return self._client
 
     def _embed(self, texts: Sequence[str]) -> list[list[float]]:
         result = self._get_client().models.embed_content(
