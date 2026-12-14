@@ -42,12 +42,8 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# ODK is a separate expert left untouched by the restructure; the crawler and
-# crawl-graph tool were moved verbatim and are not reformatted here.
+# The crawler and crawl-graph tool were moved verbatim and are not reformatted here.
 extend-exclude = [
-    "odk_agent",
-    "odk_dashboard",
-    "odk_pipeline.py",
     "index-builder/owe_index_builder/scrape/crawler.py",
     "index-builder/tools/visualize.py",
 ]

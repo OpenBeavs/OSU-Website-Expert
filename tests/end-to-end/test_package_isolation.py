@@ -22,9 +22,6 @@ PACKAGES = {
     "owe_answering_engine": REPO / "answering-engine" / "owe_answering_engine",
 }
 AGENT_DIR = REPO / "answering-engine" / "agents"
-# ODK is a separate expert left in place for now; it is not part of the OWE's
-# packages and is excluded from these rules. See docs/odk-coupling.md.
-ODK = ("odk_agent", "odk_dashboard", "odk_pipeline.py")
 
 
 def imported_modules(folder: Path) -> set[str]:
@@ -77,7 +74,7 @@ def test_the_embedding_model_and_size_are_defined_once():
     definitions = []
     for path in REPO.rglob("*.py"):
         relative = path.relative_to(REPO).as_posix()
-        if relative.startswith((".venv/", "tests/", *ODK)) or "/tests/" in relative:
+        if relative.startswith((".venv/", "tests/")) or "/tests/" in relative:
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"gemini-embedding|text-embedding", line) and not line.lstrip().startswith(
@@ -125,8 +122,3 @@ def test_the_lock_file_pins_the_a2a_contract_production_serves():
     lock = (REPO / "uv.lock").read_text(encoding="utf-8")
     assert re.search(r'name = "google-adk"\nversion = "1\.31\.1"', lock)
     assert re.search(r'name = "a2a-sdk"\nversion = "0\.3\.\d+"', lock)
-
-
-def test_odk_was_left_in_place():
-    for name in ODK:
-        assert (REPO / name).exists(), f"{name} should not have been moved or removed"

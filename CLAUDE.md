@@ -11,7 +11,6 @@ The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, 
 - The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. OpenBeavs calls `…/a2a/osu_rag_agent`. Do not rename the agent, the `agents/osu_rag_agent/` folder, or the card's `name`/`url`: the name is the address.
 - The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (in-memory store, fake embedder).
 - Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
-- `odk_agent/`, `odk_dashboard/`, `odk_pipeline.py` are a different expert. Leave them alone (`docs/odk-coupling.md`).
 
 ## Layout
 

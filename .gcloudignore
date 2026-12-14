@@ -18,9 +18,6 @@ graph.html
 crawl_ctrl.txt
 ingest_summary.json
 
-odk_agent
-odk_dashboard
-odk_pipeline.py
 docs
 tests
 **/tests

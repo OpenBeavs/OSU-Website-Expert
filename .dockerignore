@@ -18,9 +18,6 @@ crawl_ctrl.txt
 ingest_summary.json
 
 # Not part of either image.
-odk_agent
-odk_dashboard
-odk_pipeline.py
 docs
 tests
 **/tests

@@ -9,11 +9,11 @@ index/                 the OWE's knowledge index: the contract both parts share
 index-builder/         scheduled job: scrape oregonstate.edu, then integrate pages into the index
 answering-engine/      A2A server: answers questions from the index
 tests/end-to-end/      build an index from fixture pages, then answer from it
-docs/                  operations (rollout, rollback, IAM, monitoring) and the ODK note
+docs/                  operations (rollout, rollback, IAM, monitoring)
 .github/workflows/     etl.yml (the schedule) and ci.yml (tests, lint, image builds)
 ```
 
-`odk_agent/`, `odk_dashboard/`, and `odk_pipeline.py` belong to a different expert (OpenBeavs Department Knowledge). They were left exactly as they were; see [docs/odk-coupling.md](docs/odk-coupling.md).
+OpenBeavs Department Knowledge (ODK), a different expert, was removed from this repository on 2026-12-14. Its last version is at the tag `odk-final`.
 
 ## Rules the tree follows
 
