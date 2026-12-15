@@ -2,9 +2,10 @@
 
 The OWE's knowledge index: chunks of oregonstate.edu pages with their embeddings, each page's content hash, and a record of each index-builder run.
 
-- **Defines:** the embedding model (`gemini-embedding-001`), the vector size (768), the distance measure (cosine), the document fields, the document IDs, and the calls that write, delete, and search. `owe_index/config.py` is the only place the model and size are written.
+- **Defines:** the contract both subsystems share, at the top of `owe_index/`: `IndexReader` and `IndexWriter` (`store.py`), `SearchHit` and `PageState` (`schema.py`), `Embedder` (`embedding.py`), and `IndexSettings` (`config.py`), which chooses the store and embedder a deployment uses.
+- **Implements:** the store in `owe_index/stores/` (Firestore: the document fields, the document IDs, and the calls that write, delete, and search) and the embedder in `owe_index/embedders/` (Google GenAI: `gemini-embedding-001`, 768 dimensions, written only in `embedders/genai.py`).
 - **Used by:** `index-builder/`, which writes through `IndexWriter`, and `answering-engine/`, which reads through `IndexReader`. The reader can only search.
-- **Store:** Firestore. A change of store is a new implementation of the two interfaces in `owe_index/store.py` and nothing else.
+- **Store:** Firestore. A change of store is a new module in `owe_index/stores/` implementing the two interfaces in `owe_index/store.py`, chosen in `owe_index/config.py`; neither subsystem changes.
 - **Environment:** `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION` (default `osu-knowledge`), and optionally `FIRESTORE_PAGES_COLLECTION` and `FIRESTORE_RUNS_COLLECTION`.
 
 ## Collections
@@ -25,4 +26,4 @@ Rebuild the whole index before the answering engine uses the new value. The Fire
 
 ## Testing
 
-`owe_index/testing.py` provides `FakeFirestoreClient` and `FakeEmbedder`. Tests in all three packages run the real store classes against them, offline.
+`owe_index/testing.py` provides `FakeEmbedder`, and `owe_index/stores/firestore_fake.py` provides `FakeFirestoreClient`. Tests in all three packages run the real store classes against them, offline.

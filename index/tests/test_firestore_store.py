@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import pytest
 
-from owe_index import EmbeddingError, IndexReader, IndexSettings, IndexWriter
-from owe_index.firestore_store import FirestoreIndexReader, FirestoreIndexWriter
-from owe_index.schema import chunk_doc_id, page_doc_id, url_id_prefix
-from owe_index.testing import FakeEmbedder, FakeFirestoreClient
+from owe_index import EmbeddingError, IndexReader, IndexWriter
+from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.stores.firestore import (
+    FirestoreIndexReader,
+    FirestoreIndexWriter,
+    FirestoreSettings,
+    chunk_doc_id,
+    page_doc_id,
+    url_id_prefix,
+)
+from owe_index.stores.firestore_fake import FakeFirestoreClient
+from owe_index.testing import FakeEmbedder
 
-SETTINGS = IndexSettings(project_id="test-project", api_key="unused")
+SETTINGS = FirestoreSettings(project_id="test-project", dimension=EMBEDDING_DIMENSION)
 URL = "https://oregonstate.edu/dining"
 embedder = FakeEmbedder()
 

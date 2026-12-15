@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from google import genai
 
-from owe_index import GenAIEmbedder
+from owe_index.embedders.genai import GenAIEmbedder
 
 
 def test_concurrent_first_embedding_calls_share_one_client(monkeypatch):

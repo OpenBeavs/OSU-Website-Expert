@@ -10,14 +10,15 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from owe_index import IndexSettings
-from owe_index.firestore_store import FirestoreIndexReader, FirestoreIndexWriter
-from owe_index.testing import FakeEmbedder, FakeFirestoreClient
+from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.stores.firestore import FirestoreIndexReader, FirestoreIndexWriter, FirestoreSettings
+from owe_index.stores.firestore_fake import FakeFirestoreClient
+from owe_index.testing import FakeEmbedder
 
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_DIR = ENGINE_ROOT / "agents"
 FIXTURES = Path(__file__).parent / "fixtures"
-SETTINGS = IndexSettings(project_id="test-project", api_key="unused")
+SETTINGS = FirestoreSettings(project_id="test-project", dimension=EMBEDDING_DIMENSION)
 
 DOCKERFILE = ENGINE_ROOT / "Dockerfile"
 CONTAINER_AGENTS_DIR = "/app/agents"

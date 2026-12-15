@@ -9,13 +9,13 @@ The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, 
 ## Live system: read before changing anything
 
 - The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. OpenBeavs calls `…/a2a/osu_rag_agent`. Do not rename the agent, the `agents/osu_rag_agent/` folder, or the card's `name`/`url`: the name is the address.
-- The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (in-memory store, fake embedder).
+- The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (fake embedder) and `owe_index.stores.firestore_fake` (in-memory Firestore).
 - Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
 
 ## Layout
 
 ```
-index/owe_index/                    embedding settings, document schema, Firestore reader and writer
+index/owe_index/                    the contract both subsystems share; stores/ and embedders/ implement it
 index-builder/owe_index_builder/    scrape/ (crawler), integrate/ (chunk, embed, write), cli.py
 index-builder/seeds.txt, exclusions.txt, tools/visualize.py
 answering-engine/owe_answering_engine/   the agent and its search tool
@@ -26,7 +26,8 @@ tests/end-to-end/                   build an index from fixtures, then answer fr
 
 Rules (enforced by `tests/end-to-end/test_package_isolation.py`):
 
-- `EMBEDDING_MODEL` and `EMBEDDING_DIMENSION` exist only in `index/owe_index/config.py`.
+- `EMBEDDING_MODEL` and `EMBEDDING_DIMENSION` exist only in `index/owe_index/embedders/genai.py`.
+- Neither subsystem imports `owe_index.stores` or `owe_index.embedders`; `IndexSettings` opens the store and embedder.
 - Only `owe_index` imports Firestore or calls the embedding API.
 - `owe_index_builder` and `owe_answering_engine` never import each other.
 - The answering engine uses `IndexReader` (search only). Only the index builder uses `IndexWriter`.
@@ -61,10 +62,14 @@ Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/i
 
 ### Index (`index/owe_index/`)
 
-- `config.py`: the embedding constants and `IndexSettings.from_env()` (`GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`).
-- `schema.py`: chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`.
-- `embedding.py`: `GenAIEmbedder`, used for pages and questions alike; refuses vectors that are not 768-dimensional.
-- `firestore_store.py`: `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`). `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
+The top level is the contract both subsystems share; each implementation sits one level down.
+
+- `store.py`: `IndexReader` (search only) and `IndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`).
+- `schema.py`: `SearchHit` and `PageState`.
+- `embedding.py`: the `Embedder` protocol (`model`, `dimension`, `embed_documents`, `embed_query`), used for pages and questions alike, and `check_vectors`.
+- `config.py`: `IndexSettings.from_env()` (`GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`) and its `embedder()`, `reader()`, and `writer()`, the only place a store or embedder is chosen.
+- `stores/firestore.py`: `FirestoreSettings`; chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`; `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter`. `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
+- `embedders/genai.py`: `GenAIEmbedder` and the model constants (`gemini-embedding-001`, 768 dimensions); refuses vectors of any other size.
 - Collections: `osu-knowledge` (chunks), `osu-knowledge-pages` (hashes), `osu-knowledge-runs` (run summaries).
 
 ### Index builder (`index-builder/owe_index_builder/`)

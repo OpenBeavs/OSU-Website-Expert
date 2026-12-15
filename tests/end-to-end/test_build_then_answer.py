@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from owe_index import IndexSettings
-from owe_index.firestore_store import FirestoreIndexReader, FirestoreIndexWriter
-from owe_index.testing import FakeEmbedder, FakeFirestoreClient
+from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.stores.firestore import FirestoreIndexReader, FirestoreIndexWriter, FirestoreSettings
+from owe_index.stores.firestore_fake import FakeFirestoreClient
+from owe_index.testing import FakeEmbedder
 from owe_index_builder.integrate.pipeline import integrate
 from owe_index_builder.integrate.sources import PageInput, load_crawl_output
 from owe_index_builder.integrate.text import clean_and_extract
@@ -23,7 +24,7 @@ from owe_index_builder.testing import word_chunker
 
 REPO = Path(__file__).resolve().parents[2]
 SITE = REPO / "index-builder" / "tests" / "fixtures" / "site"
-SETTINGS = IndexSettings(project_id="test-project", api_key="unused")
+SETTINGS = FirestoreSettings(project_id="test-project", dimension=EMBEDDING_DIMENSION)
 
 HOME = "https://oregonstate.edu/"
 DINING = "https://dining.oregonstate.edu/hours"

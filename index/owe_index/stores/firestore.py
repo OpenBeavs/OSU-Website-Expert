@@ -1,38 +1,116 @@
-"""Firestore implementation of the index store."""
+"""Firestore implementation of the index store.
+
+The live index: the ``osu-knowledge`` collections in Google Cloud project
+``osu-genesis-hub``. Chunk documents keep the exact shape and IDs the index has
+had since it was first built, so code from before and after the restructure
+reads and replaces the same documents.
+"""
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from owe_index.config import DISTANCE_MEASURE, EMBEDDING_DIMENSION, IndexSettings
 from owe_index.embedding import check_vectors
-from owe_index.schema import (
-    FIELD_EMBEDDING,
-    FIELD_TEXT,
-    FIELD_TITLE,
-    FIELD_URL,
-    FIELD_URL_HASH,
-    PAGE_FIELD_CHUNK_COUNT,
-    PAGE_FIELD_CONTENT_HASH,
-    PAGE_FIELD_FINGERPRINT,
-    PAGE_FIELD_LAST_INDEXED,
-    PAGE_FIELD_URL,
-    PageState,
-    SearchHit,
-    chunk_doc_id,
-    chunk_document,
-    page_doc_id,
-    url_id_prefix,
-)
+from owe_index.schema import PageState, SearchHit
 from owe_index.store import ReplaceResult
+
+DISTANCE_MEASURE = "COSINE"
+DEFAULT_COLLECTION = "osu-knowledge"
+
+
+@dataclass(frozen=True)
+class FirestoreSettings:
+    """Where the index lives in Firestore, and the vector size its vector index holds.
+
+    ``collection`` holds the chunks (the vectors the answering engine searches).
+    ``pages_collection`` holds one small document per indexed page with its
+    content hash, which lets a run skip pages that have not changed.
+    ``runs_collection`` holds one document per index-builder run, which is what
+    a freshness check reads. ``dimension`` must equal the embedder's.
+    """
+
+    project_id: str
+    dimension: int
+    collection: str = DEFAULT_COLLECTION
+    pages_collection: str = f"{DEFAULT_COLLECTION}-pages"
+    runs_collection: str = f"{DEFAULT_COLLECTION}-runs"
+
+    def __str__(self) -> str:
+        return f"Firestore collection {self.collection}"
+
+
+# -- Chunk documents (collection: FirestoreSettings.collection) ---------------
+FIELD_URL = "url"
+FIELD_TITLE = "title"
+FIELD_TEXT = "text"
+FIELD_LAST_CRAWLED = "last_crawled"
+FIELD_URL_HASH = "url_hash"
+FIELD_CHUNK_INDEX = "chunk_index"
+FIELD_EMBEDDING = "embedding"
+
+CHUNK_FIELDS = (
+    FIELD_URL,
+    FIELD_TITLE,
+    FIELD_TEXT,
+    FIELD_LAST_CRAWLED,
+    FIELD_URL_HASH,
+    FIELD_CHUNK_INDEX,
+    FIELD_EMBEDDING,
+)
+
+# -- Page-state documents (collection: FirestoreSettings.pages_collection) ----
+PAGE_FIELD_URL = "url"
+PAGE_FIELD_CONTENT_HASH = "content_hash"
+PAGE_FIELD_FINGERPRINT = "index_fingerprint"
+PAGE_FIELD_CHUNK_COUNT = "chunk_count"
+PAGE_FIELD_LAST_INDEXED = "last_indexed"
+
+
+def url_id_prefix(url: str) -> str:
+    """Short deterministic prefix for a URL, used in chunk document IDs."""
+    return hashlib.md5(url.encode()).hexdigest()[:12]
+
+
+def chunk_doc_id(url: str, chunk_index: int) -> str:
+    """Chunk document ID: ``{md5(url)[:12]}#{chunk_index}``."""
+    return f"{url_id_prefix(url)}#{chunk_index}"
+
+
+def page_doc_id(url: str) -> str:
+    """Page-state document ID: the full SHA-256 of the URL."""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def chunk_document(
+    *,
+    url: str,
+    title: str,
+    text: str,
+    chunk_index: int,
+    embedding: Any,
+    last_crawled: str,
+) -> dict[str, Any]:
+    """The stored form of one chunk. ``embedding`` is the store's vector value."""
+    return {
+        FIELD_URL: url,
+        FIELD_TITLE: title,
+        FIELD_TEXT: text,
+        FIELD_LAST_CRAWLED: last_crawled,
+        FIELD_URL_HASH: url_id_prefix(url),
+        FIELD_CHUNK_INDEX: chunk_index,
+        FIELD_EMBEDDING: embedding,
+    }
+
 
 # Firestore allows 500 writes per batch.
 _BATCH_LIMIT = 499
 
 
-def _client(settings: IndexSettings) -> Any:
+def _client(settings: FirestoreSettings) -> Any:
     from google.cloud import firestore  # imported on first use to keep start-up fast
 
     return firestore.Client(project=settings.project_id)
@@ -53,7 +131,7 @@ def _equals(field: str, value: Any) -> Any:
 class FirestoreIndexReader:
     """Search only. This class has no method that writes."""
 
-    def __init__(self, settings: IndexSettings, *, client: Any | None = None) -> None:
+    def __init__(self, settings: FirestoreSettings, *, client: Any | None = None) -> None:
         self._settings = settings
         self._client = client
         self._collection: Any | None = None
@@ -68,10 +146,10 @@ class FirestoreIndexReader:
     def search(self, query_vector: Sequence[float], top_k: int) -> list[SearchHit]:
         from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
 
-        if len(query_vector) != EMBEDDING_DIMENSION:
+        if len(query_vector) != self._settings.dimension:
             raise ValueError(
                 f"Query vector has {len(query_vector)} dimensions; "
-                f"the index requires {EMBEDDING_DIMENSION}."
+                f"the index requires {self._settings.dimension}."
             )
         query = self._get_collection().find_nearest(
             vector_field=FIELD_EMBEDDING,
@@ -95,7 +173,7 @@ class FirestoreIndexReader:
 class FirestoreIndexWriter:
     """Writes chunks, page hashes, and run records. Used only by the index builder."""
 
-    def __init__(self, settings: IndexSettings, *, client: Any | None = None) -> None:
+    def __init__(self, settings: FirestoreSettings, *, client: Any | None = None) -> None:
         self._settings = settings
         self._client = client if client is not None else _client(settings)
         self._chunks = self._client.collection(settings.collection)
@@ -128,7 +206,7 @@ class FirestoreIndexWriter:
         content_hash: str,
         index_fingerprint: str,
     ) -> ReplaceResult:
-        check_vectors(embeddings, len(chunks))
+        check_vectors(embeddings, len(chunks), self._settings.dimension)
         now = datetime.now(UTC).isoformat()
 
         # 1. Write the new chunks. IDs are deterministic, so chunk i overwrites

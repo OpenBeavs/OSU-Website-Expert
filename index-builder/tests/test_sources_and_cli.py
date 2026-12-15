@@ -18,7 +18,7 @@ from .conftest import DINING, FIXTURE_SITE, HOME, SETTINGS, STUB, crawl_entry
 @pytest.fixture
 def offline_cli(monkeypatch, client, embedder):
     """Point the CLI at the in-memory store and embedder, and block the network."""
-    from owe_index.firestore_store import FirestoreIndexWriter
+    from owe_index.stores.firestore import FirestoreIndexWriter
 
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("GOOGLE_API_KEY", "unused")
@@ -26,7 +26,7 @@ def offline_cli(monkeypatch, client, embedder):
     monkeypatch.setattr(
         cli, "_open_store", lambda settings: FirestoreIndexWriter(SETTINGS, client=client)
     )
-    monkeypatch.setattr(cli, "GenAIEmbedder", lambda api_key: embedder)
+    monkeypatch.setattr(cli, "_open_embedder", lambda settings: embedder)
     real_integrate = cli.integrate
     monkeypatch.setattr(
         cli, "integrate", lambda pages, **kw: real_integrate(pages, chunker=word_chunker(20), **kw)
@@ -144,7 +144,7 @@ def test_cli_dry_run_needs_no_credentials_and_changes_nothing(
         raise AssertionError("a dry run must not open the store or the embedder")
 
     monkeypatch.setattr(cli, "_open_store", forbidden)
-    monkeypatch.setattr(cli, "GenAIEmbedder", forbidden)
+    monkeypatch.setattr(cli, "_open_embedder", forbidden)
     real_integrate = cli.integrate
     monkeypatch.setattr(
         cli, "integrate", lambda pages, **kw: real_integrate(pages, chunker=word_chunker(20), **kw)
@@ -198,7 +198,7 @@ def test_cli_exit_codes_distinguish_partial_from_failed(
 ):
     from owe_index.testing import FailingEmbedder
 
-    monkeypatch.setattr(cli, "GenAIEmbedder", lambda api_key: FailingEmbedder(["bravo"]))
+    monkeypatch.setattr(cli, "_open_embedder", lambda settings: FailingEmbedder(["bravo"]))
     urls = {f"https://oregonstate.edu/p{i}": crawl_entry(f"alpha{i} " * 30) for i in range(9)}
     urls["https://oregonstate.edu/bad"] = crawl_entry("bravo " * 30)
     path = crawl_output(urls)

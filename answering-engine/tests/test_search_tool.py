@@ -33,13 +33,17 @@ def test_top_k_is_clamped_between_1_and_10(search_backend):
 
 
 def test_empty_index_reports_no_results():
-    from owe_index import IndexSettings
-    from owe_index.firestore_store import FirestoreIndexReader
-    from owe_index.testing import FakeEmbedder, FakeFirestoreClient
+    from owe_index.embedders.genai import EMBEDDING_DIMENSION
+    from owe_index.stores.firestore import FirestoreIndexReader, FirestoreSettings
+    from owe_index.stores.firestore_fake import FakeFirestoreClient
+    from owe_index.testing import FakeEmbedder
 
     search.configure(
         embedder=FakeEmbedder(),
-        reader=FirestoreIndexReader(IndexSettings(project_id="p"), client=FakeFirestoreClient()),
+        reader=FirestoreIndexReader(
+            FirestoreSettings(project_id="p", dimension=EMBEDDING_DIMENSION),
+            client=FakeFirestoreClient(),
+        ),
     )
     try:
         result = search_osu_knowledge("anything")

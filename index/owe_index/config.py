@@ -1,10 +1,12 @@
-"""Embedding settings and where the index lives.
+"""Which store and which embedder this deployment uses.
 
-These constants are the single definition. A question embedded with a
-different model or size than the pages were is compared against vectors it
-cannot match, and the search returns wrong passages with no error. Changing
-either one means rebuilding the whole index before the answering engine uses
-the new value.
+The Index Builder and the Answering Engine call ``IndexSettings.from_env()``
+and then ``embedder()``, ``reader()``, or ``writer()``. Neither names a
+database or a model, so adding a store or an embedder changes this file and
+``stores/`` or ``embedders/``, and nothing in either subsystem.
+
+Today there is one of each, Firestore and Google GenAI, chosen by the
+environment variables read below.
 """
 
 from __future__ import annotations
@@ -13,12 +15,15 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-EMBEDDING_MODEL = "gemini-embedding-001"
-EMBEDDING_DIMENSION = 768  # must equal the Firestore vector index's dimension
-EMBEDDING_BATCH_SIZE = 100  # Google GenAI's maximum texts per request
-DISTANCE_MEASURE = "COSINE"
-
-DEFAULT_COLLECTION = "osu-knowledge"
+from owe_index.embedders.genai import EMBEDDING_DIMENSION, GenAIEmbedder
+from owe_index.embedding import Embedder
+from owe_index.store import IndexReader, IndexWriter
+from owe_index.stores.firestore import (
+    DEFAULT_COLLECTION,
+    FirestoreIndexReader,
+    FirestoreIndexWriter,
+    FirestoreSettings,
+)
 
 
 class ConfigError(RuntimeError):
@@ -27,19 +32,9 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class IndexSettings:
-    """Where the index lives and the key used to embed.
+    """Where the index lives, and the key used to embed."""
 
-    ``collection`` holds the chunks (the vectors the answering engine searches).
-    ``pages_collection`` holds one small document per indexed page with its
-    content hash, which lets a run skip pages that have not changed.
-    ``runs_collection`` holds one document per index-builder run, which is what
-    a freshness check reads.
-    """
-
-    project_id: str
-    collection: str = DEFAULT_COLLECTION
-    pages_collection: str = f"{DEFAULT_COLLECTION}-pages"
-    runs_collection: str = f"{DEFAULT_COLLECTION}-runs"
+    store: FirestoreSettings
     api_key: str = ""
 
     @classmethod
@@ -59,12 +54,22 @@ class IndexSettings:
         if missing:
             raise ConfigError("Missing required environment variable(s): " + ", ".join(missing))
 
-        return cls(
+        store = FirestoreSettings(
             project_id=project_id,
+            dimension=EMBEDDING_DIMENSION,
             collection=collection,
             pages_collection=(env.get("FIRESTORE_PAGES_COLLECTION") or "").strip()
             or f"{collection}-pages",
             runs_collection=(env.get("FIRESTORE_RUNS_COLLECTION") or "").strip()
             or f"{collection}-runs",
-            api_key=api_key,
         )
+        return cls(store=store, api_key=api_key)
+
+    def embedder(self) -> Embedder:
+        return GenAIEmbedder(self.api_key)
+
+    def reader(self) -> IndexReader:
+        return FirestoreIndexReader(self.store)
+
+    def writer(self) -> IndexWriter:
+        return FirestoreIndexWriter(self.store)

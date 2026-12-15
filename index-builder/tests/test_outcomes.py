@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from owe_index.firestore_store import FirestoreIndexWriter
+from owe_index.stores.firestore import FirestoreIndexWriter
 from owe_index_builder import cli
 from owe_index_builder.integrate import sources
 from owe_index_builder.integrate.summary import (
@@ -31,7 +31,7 @@ def offline_cli(monkeypatch, client, embedder):
     monkeypatch.setattr(
         cli, "_open_store", lambda settings: FirestoreIndexWriter(SETTINGS, client=client)
     )
-    monkeypatch.setattr(cli, "GenAIEmbedder", lambda api_key: embedder)
+    monkeypatch.setattr(cli, "_open_embedder", lambda settings: embedder)
     real_integrate = cli.integrate
     monkeypatch.setattr(
         cli, "integrate", lambda pages, **kw: real_integrate(pages, chunker=word_chunker(20), **kw)
@@ -147,7 +147,7 @@ def test_crawl_and_integration_failures_are_counted_together(
 ):
     from owe_index.testing import FailingEmbedder
 
-    monkeypatch.setattr(cli, "GenAIEmbedder", lambda api_key: FailingEmbedder(["bravo"]))
+    monkeypatch.setattr(cli, "_open_embedder", lambda settings: FailingEmbedder(["bravo"]))
     urls = pages(16)
     urls["https://oregonstate.edu/bad"] = crawl_entry("bravo " * 30)
     # 1 of 17 failed in integration (5.9%) and 2 more in the crawl: 3 of 19 = 15.8%.
