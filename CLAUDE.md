@@ -11,6 +11,14 @@ The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, 
 - The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. It still serves the old name, `…/a2a/osu_rag_agent`, which the OpenBeavs Agent Registry lists. The code now names the agent `osu_website_expert`, so the next deployment moves the address to `…/a2a/osu_website_expert`: update the Registry entry in the same step, or the OpenBeavs chat loses the OWE. The agent's name, the `agents/osu_website_expert/` folder, and the card's `name`/`url` must always agree: the name is the address.
 - The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (fake embedder) and `owe_index.stores.firestore_fake` (in-memory Firestore).
 - Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
+- The crawler sends one request at a time to all of `*.oregonstate.edu` (`CRAWL_MAX_DOMAIN_CONCURRENCY=1`, about a second apart), so OSU's firewall never sees a burst from one address. Raise it only after OSU's web team allowlists the crawler.
+- The Google Cloud project `osu-genesis-hub` is shared with OpenBeavsV2. Change or retire only the OWE's own resources there.
+
+## Design and the build
+
+The OWE is being rebuilt to run the same containers on Azure, GCP, or a local machine, with nothing at run time depending on GitHub. `docs/architecture/` holds the design it is built to meet: `design-brief.md` (the two subsystems, the settled constraints, the open questions, and the terms it uses), `query-patterns.md` (the questions Q1 to Q17 the Design Brief cites), and the figures, which `docs/architecture/tools/make_diagrams.py` draws from its data (edit the data and rerun; the next run overwrites any image edited by hand). Read the Design Brief before starting a work package. A change to the design goes through a pull request, as a change to code does.
+
+The build runs as five work packages, GitHub issues #6 to #10, one branch each, merged into `main` by pull request. `main` must work after every merge, because `etl.yml` runs `main`'s Index Builder against the live index every day, so Firestore stays the configured store on `main` until the cutover to the new deployment.
 
 ## Layout
 
@@ -22,6 +30,8 @@ answering-engine/owe_answering_engine/   the agent and its search tool
 answering-engine/agents/osu_website_expert/   what `adk api_server --a2a` serves (agent.json is the card)
 answering-engine/deploy/                 deploy.py, cloudbuild.yaml
 tests/end-to-end/                   build an index from fixtures, then answer from it; isolation rules
+docs/operations.md                  the live Google Cloud deployment: release and rollback
+docs/architecture/                  the design set: Design Brief, query patterns, figures
 ```
 
 Rules (enforced by `tests/end-to-end/test_package_isolation.py`):

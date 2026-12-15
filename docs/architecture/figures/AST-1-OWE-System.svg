@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1000" viewBox="0 0 1560 1000">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2B2B2B"/></marker><marker id="tail" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2B2B2B"/></marker></defs>
+<rect width="1560" height="1000" fill="#FFFFFF"/>
+<text x="40" y="38" font-family="Helvetica, Arial, sans-serif" font-size="22" text-anchor="start" fill="#2B2B2B" font-weight="bold">OWE: Agentic System Topology (AST)</text>
+<text x="40" y="62" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#5A5A5A">Who calls whom, over which protocol, and where each part keeps its record. Design Brief, v2026-1215.</text>
+<rect x="300" y="280" width="1245" height="440" rx="14" fill="#F6F6FA" stroke="#6A6A8A" stroke-width="2.4"/>
+<text x="680" y="688" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#6A6A8A" font-weight="bold">OWE deployment: one host (local, Azure, or GCP)</text>
+<text x="680" y="705" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#6A6A8A" font-weight="bold">Every resource in it is the OWE's own</text>
+<rect x="330" y="80" width="180" height="40" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="342" y="102" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Person (OSU user)</text>
+
+<rect x="535" y="80" width="180" height="40" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="547" y="102" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Person</text>
+
+<rect x="740" y="80" width="180" height="40" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="752" y="102" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Person upstream</text>
+
+<rect x="1360" y="80" width="170" height="40" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="1372" y="102" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">OWE administrator</text>
+
+<rect x="40" y="160" width="190" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="52" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Agent Registry</text>
+<text x="52" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Infrastructure Agent</text>
+<text x="52" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">that lists experts</text>
+<rect x="330" y="160" width="180" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="342" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">OCS</text>
+<text x="342" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">OpenBeavs Chat System:</text>
+<text x="342" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">hosted Personal Agent</text>
+<rect x="535" y="160" width="180" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="547" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Personal Agent</text>
+<text x="547" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">a person's own,</text>
+<text x="547" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">calling directly</text>
+<rect x="740" y="160" width="180" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="752" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Orchestrator</text>
+<text x="752" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">the OWE is one step</text>
+<text x="752" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">of a larger task</text>
+<rect x="945" y="160" width="180" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="957" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Always-On Agent</text>
+<text x="957" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">runs with no</text>
+<text x="957" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">person present</text>
+<rect x="1360" y="160" width="170" height="76" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="1372" y="182" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Personal Agent</text>
+<text x="1372" y="202" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">of the OWE</text>
+<text x="1372" y="219" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">administrator</text>
+<rect x="330" y="318" width="795" height="34" rx="8" fill="#C8372D" stroke="#C8372D" stroke-width="1.6"/>
+<text x="727.5" y="340.0" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="middle" fill="#FFFFFF" font-weight="bold">A2A: agent card and message endpoint; no identity read (Q11)</text>
+<rect x="330" y="352" width="795" height="96" rx="8" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="342" y="374" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Answering Engine</text>
+<text x="342" y="394" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Infrastructure Agent: always listening; one fixed workflow per question</text>
+<text x="342" y="411" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Budget -&gt; Retrieve -&gt; Score -&gt; Reply -&gt; Log</text>
+<text x="342" y="428" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">The Model judges in Score and Reply only</text>
+<rect x="1180" y="318" width="160" height="54" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="1192" y="340" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Host timer</text>
+<text x="1192" y="360" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">daily and weekly</text>
+<rect x="1180" y="400" width="350" height="32" rx="8" fill="#C8372D" stroke="#C8372D" stroke-width="1.6"/>
+<text x="1355.0" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="middle" fill="#FFFFFF" font-weight="bold">CLI: run, crawl, integrate, freshness</text>
+<rect x="1180" y="432" width="350" height="100" rx="8" fill="#DDF1E3" stroke="#2E8B57" stroke-width="1.6"/>
+<text x="1192" y="454" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Index Builder</text>
+<text x="1192" y="474" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Competency: one run, then exit</text>
+<text x="1192" y="491" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Crawl -&gt; Ingest -&gt; Integrate</text>
+<text x="1192" y="508" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">-&gt; Write -&gt; Record</text>
+<rect x="330" y="560" width="310" height="96" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="342" y="582" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Deployment configuration file</text>
+<text x="342" y="602" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">host, identities, secrets by name,</text>
+<text x="342" y="619" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">the Model and price for each purpose;</text>
+<text x="342" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">read by both subsystems</text>
+<rect x="740" y="560" width="400" height="96" rx="8" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
+<text x="752" y="582" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Store (the OWE's own)</text>
+<text x="752" y="602" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">index: passages, embeddings, page records</text>
+<text x="752" y="619" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">run records, usage log, question log,</text>
+<text x="752" y="636" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">spending record</text>
+<rect x="390" y="790" width="430" height="76" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="402" y="812" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Model providers</text>
+<text x="402" y="832" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">remotely served Models, named in the</text>
+<text x="402" y="849" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">deployment configuration file</text>
+<rect x="1340" y="790" width="190" height="76" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="1352" y="812" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">oregonstate.edu</text>
+<text x="1352" y="832" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">pages, sitemaps,</text>
+<text x="1352" y="849" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">linked documents</text>
+<polyline points="420,120 420,160" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="625,120 625,160" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="830,120 830,160" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="1445,120 1445,160" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="330,198 230,198" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="280" y="176" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">A2A: which</text>
+<text x="280" y="192" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">expert?</text>
+<polyline points="135,236 135,335 330,335" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
+<text x="145" y="266" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">lists the OWE's agent card</text>
+<text x="145" y="282" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">(how: open, MVP 0)</text>
+<polyline points="420,236 420,318" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="428" y="264" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">A2A</text>
+<polyline points="625,236 625,318" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="633" y="264" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">A2A</text>
+<polyline points="830,236 830,318" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="838" y="264" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">A2A</text>
+<polyline points="1035,236 1035,318" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="1043" y="264" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">A2A</text>
+<polyline points="1260,372 1260,400" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="1268" y="391" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">wakes</text>
+<polyline points="1445,236 1445,400" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="1437" y="300" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">by hand</text>
+<polyline points="930,448 930,560" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="940" y="480" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">reads the index; writes</text>
+<text x="940" y="496" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">spending, usage, and</text>
+<text x="940" y="512" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">questions</text>
+<polyline points="1180,500 1100,500 1100,560" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="1150" y="550" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">writes the index, run</text>
+<text x="1150" y="566" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">records, and usage</text>
+<polyline points="660,448 660,790" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="670" y="480" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">embedding and</text>
+<text x="670" y="496" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">answering calls</text>
+<polyline points="1290,532 1290,760 780,760 780,790" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="1040" y="752" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">embedding calls</text>
+<polyline points="1440,532 1440,790" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="1430" y="650" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">fetches pages,</text>
+<text x="1430" y="666" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">sitemaps, documents</text>
+<text x="1035" y="104" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#5A5A5A" font-style="italic">a schedule or an</text>
+<text x="1035" y="120" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#5A5A5A" font-style="italic">event wakes it</text>
+<text x="40" y="904" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="start" fill="#2B2B2B" font-weight="bold">Key</text>
+<rect x="40.0" y="922" width="36" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="86.0" y="936" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Person</text>
+<rect x="152.88" y="922" width="36" height="18" rx="4" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="198.88" y="936" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Agent: a Model at the center of its work</text>
+<rect x="486.08000000000004" y="922" width="36" height="18" rx="4" fill="#C8372D" stroke="#C8372D" stroke-width="1.6"/>
+<text x="532.08" y="936" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Control surface: the one way in</text>
+<rect x="760.96" y="922" width="36" height="18" rx="4" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="806.96" y="936" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Outside service, host service, or file</text>
+<rect x="1081.2" y="922" width="36" height="18" rx="4" fill="#DDF1E3" stroke="#2E8B57" stroke-width="1.6"/>
+<text x="1127.2" y="936" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Competency: a fixed procedure a Driver runs</text>
+<rect x="40.0" y="952" width="36" height="18" rx="4" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
+<text x="86.0" y="966" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Store: the OWE's records</text>
+<line x1="269.52" y1="961" x2="305.52" y2="961" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="315.52" y="966" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Request: a call over the named protocol, or a person directing an Agent</text>
+<line x1="803.6" y1="961" x2="839.6" y2="961" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
+<text x="849.6" y="966" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Not yet settled</text>
+<line x1="974.8" y1="961" x2="1010.8" y2="961" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="1020.8" y="966" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Reads or writes records in the store</text>
+</svg>
