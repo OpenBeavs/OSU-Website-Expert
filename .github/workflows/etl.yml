@@ -1,4 +1,4 @@
-name: OSU RAG ETL Pipeline
+name: OWE Index Builder
 
 # The index builder's schedule. It crawls oregonstate.edu, then integrates
 # pages into the Firestore index the answering engine reads.

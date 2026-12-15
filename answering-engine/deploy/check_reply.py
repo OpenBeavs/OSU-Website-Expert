@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-AGENT_NAME = "osu_rag_agent"
+AGENT_NAME = "osu_website_expert"
 MISSING_CREDENTIAL_MARKERS = ("api key", "api_key", "credential")
 STORAGE_MARKERS = (
     "permission denied",

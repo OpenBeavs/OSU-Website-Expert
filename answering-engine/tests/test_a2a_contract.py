@@ -26,9 +26,9 @@ from .conftest import (
     container_command,
 )
 
-RPC_PATH = "/a2a/osu_rag_agent"
-CARD_PATH = "/a2a/osu_rag_agent/.well-known/agent-card.json"
-LIVE_CARD = json.loads((FIXTURES / "live_agent_card.json").read_text(encoding="utf-8"))
+RPC_PATH = "/a2a/osu_website_expert"
+CARD_PATH = "/a2a/osu_website_expert/.well-known/agent-card.json"
+CARD = json.loads((FIXTURES / "agent_card.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -74,26 +74,27 @@ def answer_text(result: dict) -> str:
 # -- discovery -----------------------------------------------------------------
 
 
-def test_agent_card_is_identical_to_the_one_production_serves(http):
+def test_agent_card_is_identical_to_the_registered_card(http):
     response = http.get(CARD_PATH)
     assert response.status_code == 200
-    assert response.json() == LIVE_CARD
+    assert response.json() == CARD
 
 
 def test_card_names_the_registered_endpoint():
-    # The Agent Registry's seeded entry for this expert uses exactly this address.
-    assert LIVE_CARD["name"] == "osu_rag_agent"
+    # The Agent Registry's entry for this expert must use exactly this address.
+    # The host is the live Cloud Run service, whose name stays until cutover.
+    assert CARD["name"] == "osu_website_expert"
     assert (
-        LIVE_CARD["url"] == "https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent"
+        CARD["url"] == "https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_website_expert"
     )
-    assert LIVE_CARD["protocolVersion"] == "0.3.0"
-    assert LIVE_CARD["preferredTransport"] == "JSONRPC"
+    assert CARD["protocolVersion"] == "0.3.0"
+    assert CARD["preferredTransport"] == "JSONRPC"
 
 
 @pytest.mark.parametrize(
     "path",
     [
-        "/a2a/osu_rag_agent/.well-known/agent.json",
+        "/a2a/osu_website_expert/.well-known/agent.json",
         "/.well-known/agent-card.json",
         "/.well-known/agent.json",
     ],
@@ -105,10 +106,10 @@ def test_only_the_one_card_address_exists_as_in_production(http, path):
 def test_the_agent_folder_name_matches_the_agent_and_the_card():
     from owe_answering_engine.agent import AGENT_NAME, root_agent
 
-    folder = AGENTS_DIR / "osu_rag_agent"
+    folder = AGENTS_DIR / "osu_website_expert"
     assert (folder / "agent.json").is_file() and (folder / "agent.py").is_file()
     assert json.loads((folder / "agent.json").read_text(encoding="utf-8"))["name"] == AGENT_NAME
-    assert root_agent.name == AGENT_NAME == "osu_rag_agent"
+    assert root_agent.name == AGENT_NAME == "osu_website_expert"
     assert [p.name for p in AGENTS_DIR.iterdir() if (p / "agent.json").is_file()] == [AGENT_NAME]
 
 
@@ -192,10 +193,10 @@ def test_answering_leaves_nothing_behind_in_the_agents_folder(
         p.relative_to(agents).as_posix() for p in agents.rglob("*") if "__pycache__" not in p.parts
     )
     assert created == [
-        "osu_rag_agent",
-        "osu_rag_agent/__init__.py",
-        "osu_rag_agent/agent.json",
-        "osu_rag_agent/agent.py",
+        "osu_website_expert",
+        "osu_website_expert/__init__.py",
+        "osu_website_expert/agent.json",
+        "osu_website_expert/agent.py",
     ]
 
 
@@ -243,15 +244,15 @@ def test_questions_are_answered_when_the_agent_folder_cannot_be_written(
 ):
     agents = tmp_path / "agents"
     shutil.copytree(AGENTS_DIR, agents, ignore=shutil.ignore_patterns("__pycache__", ".adk"))
-    (agents / "osu_rag_agent").chmod(agent_mode)
+    (agents / "osu_website_expert").chmod(agent_mode)
     agents.chmod(agents_mode)
     try:
-        assert not os.access(agents / "osu_rag_agent", os.W_OK)
+        assert not os.access(agents / "osu_website_expert", os.W_OK)
         with TestClient(build_container_app(agents, monkeypatch)) as client:
-            assert client.get(CARD_PATH).json() == LIVE_CARD
+            assert client.get(CARD_PATH).json() == CARD
             body = client.post(RPC_PATH, json=message_send("When does the cafe open?")).json()
         assert "error" not in body, body.get("error")
         assert answer_text(body["result"]) == ANSWER
     finally:
         agents.chmod(stat.S_IRWXU)
-        (agents / "osu_rag_agent").chmod(stat.S_IRWXU)
+        (agents / "osu_website_expert").chmod(stat.S_IRWXU)

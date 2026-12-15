@@ -1,8 +1,9 @@
 """The agent definition.
 
-The agent keeps the name ``osu_rag_agent``. The name is part of the public A2A
-address (``/a2a/osu_rag_agent``) that OpenBeavs is registered against, so
-renaming it is a coordinated cutover, not a refactor.
+The agent's name, ``osu_website_expert``, is part of its public A2A address
+(``/a2a/osu_website_expert``), and the OpenBeavs chat shows it on every answer.
+The Agent Registry entry must name the same address, so a deployment that
+changes the name updates the Registry entry in the same step.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from google.adk.agents import Agent
 
 from owe_answering_engine.search import search_osu_knowledge
 
-AGENT_NAME = "osu_rag_agent"
+AGENT_NAME = "osu_website_expert"
 AGENT_MODEL = "gemini-2.5-flash"
 
 AGENT_INSTRUCTION = """\
@@ -30,7 +31,7 @@ root_agent = Agent(
     model=AGENT_MODEL,
     description=(
         "An Oregon State University expert agent that answers questions "
-        "using a RAG knowledge base of oregonstate.edu content."
+        "from the public pages of oregonstate.edu."
     ),
     instruction=AGENT_INSTRUCTION,
     tools=[search_osu_knowledge],

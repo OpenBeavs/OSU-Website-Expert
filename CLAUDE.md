@@ -8,7 +8,7 @@ The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, 
 
 ## Live system: read before changing anything
 
-- The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. OpenBeavs calls `…/a2a/osu_rag_agent`. Do not rename the agent, the `agents/osu_rag_agent/` folder, or the card's `name`/`url`: the name is the address.
+- The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. It still serves the old name, `…/a2a/osu_rag_agent`, which the OpenBeavs Agent Registry lists. The code now names the agent `osu_website_expert`, so the next deployment moves the address to `…/a2a/osu_website_expert`: update the Registry entry in the same step, or the OpenBeavs chat loses the OWE. The agent's name, the `agents/osu_website_expert/` folder, and the card's `name`/`url` must always agree: the name is the address.
 - The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (fake embedder) and `owe_index.stores.firestore_fake` (in-memory Firestore).
 - Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
 
@@ -19,7 +19,7 @@ index/owe_index/                    the contract both subsystems share; stores/ 
 index-builder/owe_index_builder/    scrape/ (crawler), integrate/ (chunk, embed, write), cli.py
 index-builder/seeds.txt, exclusions.txt, tools/visualize.py
 answering-engine/owe_answering_engine/   the agent and its search tool
-answering-engine/agents/osu_rag_agent/   what `adk api_server --a2a` serves (agent.json is the card)
+answering-engine/agents/osu_website_expert/   what `adk api_server --a2a` serves (agent.json is the card)
 answering-engine/deploy/                 deploy.py, cloudbuild.yaml
 tests/end-to-end/                   build an index from fixtures, then answer from it; isolation rules
 ```
@@ -84,9 +84,9 @@ The top level is the contract both subsystems share; each implementation sits on
 ### Answering engine (`answering-engine/`)
 
 - `owe_answering_engine/search.py`: `search_osu_knowledge(query, top_k=5)`; clients are created on first use.
-- `owe_answering_engine/agent.py`: `root_agent` (`osu_rag_agent`, `gemini-2.5-flash`).
+- `owe_answering_engine/agent.py`: `root_agent` (`osu_website_expert`, `gemini-2.5-flash`).
 - The container runs `adk api_server --a2a --no_use_local_storage`: sessions stay in memory, because the image's user cannot write `/app/agents`. The contract tests build their app from the Dockerfile's `CMD`, so keep the two in step.
-- Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/live_agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
+- Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
 
 ### Workflows
 

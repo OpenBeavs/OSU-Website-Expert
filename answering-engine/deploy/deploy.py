@@ -37,7 +37,7 @@ CLOUDBUILD_CONFIG = "answering-engine/deploy/cloudbuild.yaml"
 
 DEFAULT_SERVICE = "osu-rag-agent"
 DEFAULT_REGION = "us-west1"
-AGENT_NAME = "osu_rag_agent"
+AGENT_NAME = "osu_website_expert"
 
 # Settings the engine cannot answer without. Checked by name; values are never read.
 REQUIRED_SETTINGS = ("GCP_PROJECT_ID", "FIRESTORE_COLLECTION", "GOOGLE_API_KEY")
