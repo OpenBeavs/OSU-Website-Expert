@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="850" viewBox="0 0 1500 850">
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="915" viewBox="0 0 1500 915">
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2B2B2B"/></marker><marker id="tail" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2B2B2B"/></marker></defs>
-<rect width="1500" height="850" fill="#FFFFFF"/>
+<rect width="1500" height="915" fill="#FFFFFF"/>
 <text x="40" y="38" font-family="Helvetica, Arial, sans-serif" font-size="22" text-anchor="start" fill="#2B2B2B" font-weight="bold">Index Builder: AST and workflow</text>
-<text x="40" y="62" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#5A5A5A">The Competency that the host's timer or an administrator runs: one run, then exit. Design Brief, v2026-1215.</text>
-<rect x="60" y="235" width="1380" height="365" rx="14" fill="#EEF8F1" stroke="#2E8B57" stroke-width="2.4"/>
+<text x="40" y="62" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#5A5A5A">The Competency that the host's timer or an administrator runs: one run, then exit. Design Brief, 2026-12-15.</text>
+<rect x="60" y="235" width="1380" height="390" rx="14" fill="#EEF8F1" stroke="#2E8B57" stroke-width="2.4"/>
 <text x="330" y="314" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2E8B57" font-weight="bold">Index Builder (Competency): a fixed procedure; the stages always run in this order</text>
 <rect x="900" y="80" width="260" height="40" rx="8" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
 <text x="912" y="102" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">OWE administrator</text>
@@ -18,10 +18,10 @@
 <text x="745.0" y="273.0" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="middle" fill="#FFFFFF" font-weight="bold">CLI control surface: run, crawl, integrate, freshness</text>
 <rect x="100" y="370" width="230" height="115" rx="8" fill="#FFFFFF" stroke="#2E8B57" stroke-width="1.6"/>
 <text x="112" y="392" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">1 Crawl</text>
-<text x="112" y="412" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Daily: pages whose sitemap</text>
-<text x="112" y="429" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">date changed. Weekly: every</text>
-<text x="112" y="446" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">reachable page. Notes 404,</text>
-<text x="112" y="463" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">410, redirects (Q12).</text>
+<text x="112" y="412" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Daily: indexed pages whose</text>
+<text x="112" y="429" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">sitemap date changed. Weekly:</text>
+<text x="112" y="446" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">every linked page. Notes</text>
+<text x="112" y="463" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">404, 410, redirects (Q12).</text>
 <rect x="365" y="370" width="230" height="115" rx="8" fill="#FFFFFF" stroke="#2E8B57" stroke-width="1.6"/>
 <text x="377" y="392" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">2 Ingest</text>
 <text x="377" y="412" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">Linked PDF, Word,</text>
@@ -45,16 +45,22 @@
 <text x="1172" y="429" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">failure (Q4); Model calls</text>
 <text x="1172" y="446" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">and cost to the usage</text>
 <text x="1172" y="463" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">log (Q13).</text>
-<rect x="100" y="640" width="495" height="80" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
-<text x="112" y="662" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">oregonstate.edu</text>
-<text x="112" y="682" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">pages, sitemaps, linked documents</text>
-<rect x="630" y="640" width="230" height="80" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
-<text x="642" y="662" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Model providers</text>
-<text x="642" y="682" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">embedding Model</text>
-<rect x="895" y="640" width="495" height="80" rx="8" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
-<text x="907" y="662" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Store</text>
-<text x="907" y="682" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">index, run records, usage log;</text>
-<text x="907" y="699" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">read by the Answering Engine throughout</text>
+<rect x="100" y="505" width="230" height="52" rx="8" fill="#EFE7F7" stroke="#6B4FA0" stroke-width="1.6"/>
+<text x="112" y="527" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Crawler</text>
+<text x="112" y="547" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">follows links; page policy</text>
+<rect x="630" y="505" width="150" height="52" rx="8" fill="#EFE7F7" stroke="#6B4FA0" stroke-width="1.6"/>
+<text x="642" y="527" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Chunker</text>
+<text x="642" y="547" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">splits passages</text>
+<rect x="100" y="660" width="495" height="80" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="112" y="682" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">oregonstate.edu</text>
+<text x="112" y="702" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">pages, sitemaps, linked documents</text>
+<rect x="630" y="660" width="230" height="80" rx="8" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="642" y="682" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Model providers</text>
+<text x="642" y="702" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">embedding Model</text>
+<rect x="895" y="660" width="495" height="80" rx="8" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
+<text x="907" y="682" font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="start" fill="#2B2B2B" font-weight="bold">Store</text>
+<text x="907" y="702" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">index, run records, usage log;</text>
+<text x="907" y="719" font-family="Helvetica, Arial, sans-serif" font-size="13" text-anchor="start" fill="#2B2B2B">read by the Answering Engine throughout</text>
 <polyline points="1030,120 1030,150" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
 <polyline points="470,212 470,250" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
 <text x="478" y="226" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">wakes: run</text>
@@ -66,41 +72,45 @@
 <polyline points="595,427 630,427" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
 <polyline points="860,427 895,427" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
 <polyline points="1125,427 1160,427" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
-<polyline points="215,485 215,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
-<text x="223" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">fetches sitemaps</text>
-<text x="223" y="556" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">and pages</text>
-<polyline points="480,485 480,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
-<text x="488" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">fetches linked</text>
-<text x="488" y="556" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">documents</text>
-<polyline points="700,485 700,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
-<text x="692" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">embeds</text>
-<polyline points="800,485 800,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
-<text x="808" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">context notes:</text>
-<text x="808" y="556" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">settled in step 3</text>
-<polyline points="1010,485 1010,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
-<text x="1018" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">one transaction</text>
-<text x="1018" y="556" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">per page</text>
-<polyline points="1275,485 1275,640" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
-<text x="1283" y="540" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">writes the run</text>
-<text x="1283" y="556" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">record and usage</text>
-<text x="330" y="334" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" font-style="italic">Its Driver, the timer or the administrator's Agent, chooses the command and the scope.</text>
-<text x="40" y="764" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="start" fill="#2B2B2B" font-weight="bold">Key</text>
-<rect x="40.0" y="782" width="36" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
-<text x="86.0" y="796" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Person</text>
-<rect x="152.88" y="782" width="36" height="18" rx="4" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
-<text x="198.88" y="796" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Outside service, host service, or file</text>
-<rect x="473.12" y="782" width="36" height="18" rx="4" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
-<text x="519.12" y="796" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Agent: a Model at the center of its work</text>
-<rect x="806.32" y="782" width="36" height="18" rx="4" fill="#C8372D" stroke="#C8372D" stroke-width="1.6"/>
-<text x="852.32" y="796" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Control surface: the one way in</text>
-<rect x="1081.2" y="782" width="36" height="18" rx="4" fill="#FFFFFF" stroke="#2E8B57" stroke-width="1.6"/>
-<text x="1127.2" y="796" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Workflow step, in the color of its subsystem</text>
-<rect x="40.0" y="812" width="36" height="18" rx="4" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
-<text x="86.0" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Store: the OWE's records</text>
-<line x1="269.52" y1="821" x2="305.52" y2="821" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
-<text x="315.52" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Request: a call over the named protocol, or a person directing an Agent</text>
-<line x1="803.6" y1="821" x2="839.6" y2="821" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
-<text x="849.6" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Not yet settled</text>
-<line x1="974.8" y1="821" x2="1010.8" y2="821" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
-<text x="1020.8" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Reads or writes records in the store</text>
+<polyline points="215,485 215,505" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="215,557 215,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="223" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">fetches sitemaps</text>
+<text x="223" y="611" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">and pages</text>
+<polyline points="480,485 480,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="488" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">fetches linked</text>
+<text x="488" y="611" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">documents</text>
+<polyline points="705,485 705,505" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<polyline points="805,485 805,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="797" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="end" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">embeds</text>
+<polyline points="845,485 845,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
+<text x="853" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">context notes: only</text>
+<text x="853" y="611" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">if the test set needs</text>
+<polyline points="1050,485 1050,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="1058" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">one transaction</text>
+<text x="1058" y="611" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">per page</text>
+<polyline points="1275,485 1275,660" fill="none" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="1283" y="595" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">writes the run</text>
+<text x="1283" y="611" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">record and usage</text>
+<text x="330" y="334" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#5A5A5A" font-style="italic">Its Driver, the administrator's Agent, chooses the command and the scope; the timer wakes it with a fixed command.</text>
+<text x="40" y="794" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="start" fill="#2B2B2B" font-weight="bold">Key</text>
+<rect x="40.0" y="812" width="36" height="18" rx="4" fill="#EFEFEF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="86.0" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Person</text>
+<rect x="152.88" y="812" width="36" height="18" rx="4" fill="#FFFFFF" stroke="#6B6B6B" stroke-width="1.6"/>
+<text x="198.88" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Outside service, host service, or file</text>
+<rect x="473.12" y="812" width="36" height="18" rx="4" fill="#DCE9F8" stroke="#2F6DB5" stroke-width="1.6"/>
+<text x="519.12" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Agent: a Model at the center of its work</text>
+<rect x="806.32" y="812" width="36" height="18" rx="4" fill="#C8372D" stroke="#C8372D" stroke-width="1.6"/>
+<text x="852.32" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Control surface: the one way in</text>
+<rect x="1081.2" y="812" width="36" height="18" rx="4" fill="#FFFFFF" stroke="#2E8B57" stroke-width="1.6"/>
+<text x="1127.2" y="826" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Workflow step, in the color of its subsystem</text>
+<rect x="40.0" y="842" width="36" height="18" rx="4" fill="#EFE7F7" stroke="#6B4FA0" stroke-width="1.6"/>
+<text x="86.0" y="856" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Tool: deterministic software a step runs</text>
+<rect x="373.20000000000005" y="842" width="36" height="18" rx="4" fill="#FCEFD2" stroke="#B7791F" stroke-width="1.6"/>
+<text x="419.20000000000005" y="856" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Store: the OWE's records</text>
+<line x1="602.72" y1="851" x2="638.72" y2="851" stroke="#2B2B2B" stroke-width="1.6" marker-end="url(#head)"/>
+<text x="648.72" y="856" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Request: a call over the named protocol, or a person directing an Agent</text>
+<line x1="1136.8000000000002" y1="851" x2="1172.8000000000002" y2="851" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="2 5" marker-end="url(#head)"/>
+<text x="1182.8000000000002" y="856" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Not yet settled</text>
+<line x1="40.0" y1="881" x2="76.0" y2="881" stroke="#2B2B2B" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#head)"/>
+<text x="86.0" y="886" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#2B2B2B">Reads or writes records in the store</text>
 </svg>
