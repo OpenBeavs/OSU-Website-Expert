@@ -1,7 +1,8 @@
 """The structure's rules, checked against the source and the lock file.
 
 1. Neither deployable imports the other; both may import the index.
-2. The embedding model and vector size are written down once, in the index.
+2. The embedding model and vector size are written down once, in the embedder that uses them.
+   Neither deployable names a store or an embedder; IndexSettings chooses them.
 3. The answering engine's dependencies include nothing from the scraper.
 """
 
@@ -62,6 +63,15 @@ def test_the_answering_engine_does_not_import_the_index_builder_or_scraper_libra
     }
 
 
+def test_neither_subsystem_names_a_store_or_an_embedder():
+    # Each asks owe_index.IndexSettings for its store and embedder, so a new
+    # database or model changes the index package and neither subsystem.
+    for name in ("owe_index_builder", "owe_answering_engine"):
+        source = "\n".join(p.read_text(encoding="utf-8") for p in PACKAGES[name].rglob("*.py"))
+        assert "owe_index.stores" not in source, f"{name} names a store"
+        assert "owe_index.embedders" not in source, f"{name} names an embedder"
+
+
 def test_only_the_index_talks_to_firestore_and_the_embedding_service():
     for name in ("owe_index_builder", "owe_answering_engine"):
         source = "\n".join(p.read_text(encoding="utf-8") for p in PACKAGES[name].rglob("*.py"))
@@ -84,7 +94,7 @@ def test_the_embedding_model_and_size_are_defined_once():
             if re.match(r"\s*EMBEDDING_(MODEL|DIMENSION)\s*=", line):
                 definitions.append(f"{relative}:{number}")
     files = {entry.rsplit(":", 1)[0] for entry in definitions}
-    assert files == {"index/owe_index/config.py"}, definitions
+    assert files == {"index/owe_index/embedders/genai.py"}, definitions
     assert len(set(definitions)) == 2, definitions
 
 

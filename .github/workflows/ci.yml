@@ -62,7 +62,7 @@ jobs:
           trap 'docker logs engine 2>&1 | tail -40 || true; docker rm -f engine >/dev/null 2>&1 || true' EXIT
           docker run -d --name engine -p 8080:8080 owe-answering-engine
           for i in $(seq 1 60); do
-            if curl -fsS -o card.json http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent-card.json 2>/dev/null; then
+            if curl -fsS -o card.json http://127.0.0.1:8080/a2a/osu_website_expert/.well-known/agent-card.json 2>/dev/null; then
               break
             fi
             sleep 1
@@ -71,11 +71,11 @@ jobs:
           python3 - <<'EOF'
           import json
           served = json.load(open("card.json"))
-          expected = json.load(open("answering-engine/tests/fixtures/live_agent_card.json"))
-          assert served == expected, f"agent card differs from production:\n{served}"
-          print("Agent card matches production.")
+          expected = json.load(open("answering-engine/tests/fixtures/agent_card.json"))
+          assert served == expected, f"agent card differs from the registered card:\n{served}"
+          print("Agent card matches the registered card.")
           EOF
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent.json)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/a2a/osu_website_expert/.well-known/agent.json)" = "404"
 
           # Serving the card is not enough: the container runs as a user who
           # cannot write /app/agents, and a question is what touches session
@@ -87,7 +87,7 @@ jobs:
           # failed for exactly one reason: the container has no API key. Any
           # other outcome, including a storage or permission error, fails.
           curl --fail-with-body --silent --show-error --max-time 60 \
-            -X POST http://127.0.0.1:8080/a2a/osu_rag_agent \
+            -X POST http://127.0.0.1:8080/a2a/osu_website_expert \
             -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":"ci","method":"message/send","params":{"message":{"kind":"message","messageId":"ci-1","role":"user","parts":[{"kind":"text","text":"ping"}]}}}' \
             -o reply.json
@@ -100,4 +100,4 @@ jobs:
             echo "::error::The answering engine logged a storage or permission error."
             exit 1
           fi
-          docker exec engine sh -c 'test ! -e /app/agents/.adk && test ! -e /app/agents/osu_rag_agent/.adk'
+          docker exec engine sh -c 'test ! -e /app/agents/.adk && test ! -e /app/agents/osu_website_expert/.adk'

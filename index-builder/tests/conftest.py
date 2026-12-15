@@ -5,13 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from owe_index import IndexSettings
-from owe_index.firestore_store import FirestoreIndexWriter
-from owe_index.testing import FakeEmbedder, FakeFirestoreClient
+from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.stores.firestore import FirestoreIndexWriter, FirestoreSettings
+from owe_index.stores.firestore_fake import FakeFirestoreClient
+from owe_index.testing import FakeEmbedder
 from owe_index_builder.testing import word_chunker
 
 FIXTURE_SITE = Path(__file__).parent / "fixtures" / "site"
-SETTINGS = IndexSettings(project_id="test-project", api_key="unused")
+SETTINGS = FirestoreSettings(project_id="test-project", dimension=EMBEDDING_DIMENSION)
 
 HOME = "https://oregonstate.edu/"
 DINING = "https://dining.oregonstate.edu/hours"

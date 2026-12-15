@@ -23,7 +23,7 @@ check = importlib.util.module_from_spec(spec)
 sys.modules["owe_check_reply"] = check
 spec.loader.exec_module(check)
 
-RPC_PATH = "/a2a/osu_rag_agent"
+RPC_PATH = "/a2a/osu_website_expert"
 # The request CI sends, byte for byte in content.
 CI_REQUEST = {
     "jsonrpc": "2.0",
@@ -48,7 +48,7 @@ def task_reply(state: str, text: str, *, artifacts: list | None = None) -> dict:
             "kind": "task",
             "id": "t-1",
             "contextId": "c-1",
-            "metadata": {"adk_app_name": "osu_rag_agent", "adk_session_id": "c-1"},
+            "metadata": {"adk_app_name": "osu_website_expert", "adk_session_id": "c-1"},
             "status": {
                 "state": state,
                 "message": {"kind": "message", "parts": [{"kind": "text", "text": text}]},
@@ -109,7 +109,7 @@ def test_the_real_server_s_error_for_an_unknown_method_is_rejected(monkeypatch):
 
 def test_a_storage_failure_is_rejected_even_though_the_task_failed_as_tasks_do_in_ci():
     rejects(
-        task_reply("failed", "[Errno 13] Permission denied: '/app/agents/osu_rag_agent/.adk'"),
+        task_reply("failed", "[Errno 13] Permission denied: '/app/agents/osu_website_expert/.adk'"),
         "storage or permission error",
     )
     rejects(
@@ -184,7 +184,7 @@ def test_command_line_exit_codes(tmp_path, capsys):
     assert run_cli(tmp_path, None) == 1
     assert "could not read the reply" in capsys.readouterr().err
 
-    permission = task_reply("failed", "Permission denied: '/app/agents/osu_rag_agent/.adk'")
+    permission = task_reply("failed", "Permission denied: '/app/agents/osu_website_expert/.adk'")
     assert run_cli(tmp_path, json.dumps(permission)) == 1
     assert "storage or permission error" in capsys.readouterr().err
 

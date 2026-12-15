@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from owe_index import IndexSettings
-from owe_index.firestore_store import FirestoreIndexWriter
+from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.stores.firestore import FirestoreIndexWriter, FirestoreSettings
 from owe_index.testing import FailingEmbedder, FakeEmbedder
 from owe_index_builder.integrate import pipeline
 from owe_index_builder.integrate.pipeline import content_hash, index_fingerprint, integrate
@@ -39,7 +39,7 @@ def test_first_run_indexes_every_page_and_stores_its_hash(client, writer, embedd
 
     states = writer.load_page_states()
     assert states[PAGE_A.url].content_hash == content_hash(PAGE_A.text)
-    assert states[PAGE_A.url].index_fingerprint == index_fingerprint()
+    assert states[PAGE_A.url].index_fingerprint == index_fingerprint(embedder)
 
 
 def test_hashes_persist_in_the_store_so_a_fresh_process_skips_unchanged_pages(
@@ -176,9 +176,12 @@ def test_an_unreachable_store_aborts_instead_of_reembedding_everything(embedder,
         def load_page_states(self):
             raise RuntimeError("store unreachable")
 
-    from owe_index.testing import FakeFirestoreClient
+    from owe_index.stores.firestore_fake import FakeFirestoreClient
 
-    writer = DownWriter(IndexSettings(project_id="p"), client=FakeFirestoreClient())
+    writer = DownWriter(
+        FirestoreSettings(project_id="p", dimension=EMBEDDING_DIMENSION),
+        client=FakeFirestoreClient(),
+    )
     with pytest.raises(RuntimeError, match="store unreachable"):
         run([PAGE_A], writer, embedder, chunker)
     assert embedder.texts_embedded == 0
@@ -199,3 +202,12 @@ def test_summary_text_and_markdown_name_each_failure(writer, chunker):
     record = summary.to_dict(max_failure_rate=0.5)
     assert record["status"] == "partial" and record["exit_code"] == EXIT_PARTIAL
     assert record["finished_at"] and record["failures"][0]["stage"] == "embed"
+
+
+def test_the_live_index_fingerprint_is_unchanged():
+    # Every page in the live Firestore index carries this exact string. If it
+    # changed, the next run would treat every page as changed and re-embed the
+    # whole site at the embedding service's price.
+    from owe_index.embedders.genai import GenAIEmbedder
+
+    assert index_fingerprint(GenAIEmbedder()) == "gemini-embedding-001/768/cl100k_base/512/64"

@@ -11,7 +11,7 @@ All Google Cloud resources are in one project: `osu-genesis-hub` (number `716080
 | Thing | What it is | Value |
 |---|---|---|
 | Hosting | Runs the answering engine's container | Cloud Run service `osu-rag-agent`, `us-west1`, public. [Console](https://console.cloud.google.com/run/detail/us-west1/osu-rag-agent/revisions?project=osu-genesis-hub) |
-| Endpoint | What OpenBeavs calls | `https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent` |
+| Endpoint | What OpenBeavs calls | `https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent`. The next deployment moves it to `…/a2a/osu_website_expert`; update the Agent Registry entry in the same step (`answering-engine/README.md`) |
 | Database | The Firestore instance | `(default)`, Native mode, `nam5`. [Console](https://console.cloud.google.com/firestore/databases?project=osu-genesis-hub) |
 | Collection | The OWE's chunks | `osu-knowledge` (37,625 documents). [Console](https://console.cloud.google.com/firestore/databases/-default-/data/panel/osu-knowledge?project=osu-genesis-hub) |
 | Vector index | Makes similarity search possible | field `embedding`, 768 dimensions, flat. [Console](https://console.cloud.google.com/firestore/databases/-default-/indexes?project=osu-genesis-hub) |
@@ -43,7 +43,7 @@ Effect on production:
 Before merging, exercise the new workflow from the branch with nothing written:
 
 1. Push the branch. GitHub runs `ci.yml` on the pull request: tests, lint, both image builds, and a container start that compares the served agent card with production's. **The image builds have not been run anywhere yet**; this is their first verification.
-2. Actions → "OSU RAG ETL Pipeline" → Run workflow → branch `restructure/owe-packages`, `ingest_source: crawl`, `dry_run: true`, `crawl_max_pages: 50`. It crawls 50 pages (as the daily job already does, at larger scale) and reports what it would index. It embeds and writes nothing.
+2. Actions → "OWE Index Builder" → Run workflow → branch `restructure/owe-packages`, `ingest_source: crawl`, `dry_run: true`, `crawl_max_pages: 50`. It crawls 50 pages (as the daily job already does, at larger scale) and reports what it would index. It embeds and writes nothing.
 
 Roll back: revert the merge commit. The two new collections can stay; nothing reads them but the index builder.
 
@@ -90,9 +90,9 @@ python answering-engine/deploy/deploy.py --project osu-genesis-hub --execute  # 
 
 Then, with the commands the script prints:
 
-1. Fetch the candidate's card at its tagged URL. It must equal `answering-engine/tests/fixtures/live_agent_card.json`.
+1. Fetch the candidate's card at its tagged URL. It must equal `answering-engine/tests/fixtures/agent_card.json`.
 2. Send one question to the candidate's tagged URL (one Gemini call and one Firestore read), save the response, and check it: `python answering-engine/deploy/check_reply.py reply.json --request-id <the id you sent> --expect answer`.
-3. Promote: `gcloud run services update-traffic osu-rag-agent --to-tags=candidate-<sha>=100 ...`
+3. Promote: `gcloud run services update-traffic osu-rag-agent --to-tags=candidate-<sha>=100 ...` If the candidate's card names a different address from the one serving now, as the first deployment after the `osu_website_expert` rename does, update the OWE's Agent Registry entry to the new address at the same moment.
 4. Ask a question through OpenBeavs.
 
 Roll back, one command, takes effect in seconds:

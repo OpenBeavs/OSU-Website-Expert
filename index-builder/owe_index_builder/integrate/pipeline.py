@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from owe_index import EMBEDDING_DIMENSION, EMBEDDING_MODEL, Embedder, IndexWriter, PageState
+from owe_index import Embedder, IndexWriter, PageState
 from owe_index_builder.integrate.sources import InputFailure, PageInput
 from owe_index_builder.integrate.summary import RunSummary
 from owe_index_builder.integrate.text import (
@@ -32,9 +32,14 @@ log = logging.getLogger("owe-index-builder")
 DEFAULT_WORKERS = 10
 
 
-def index_fingerprint() -> str:
-    """Names the settings a page was indexed with; a change re-indexes every page."""
-    return f"{EMBEDDING_MODEL}/{EMBEDDING_DIMENSION}/{CHUNK_ENCODING}/{CHUNK_SIZE}/{CHUNK_OVERLAP}"
+def index_fingerprint(embedder: Embedder | None) -> str:
+    """Names the settings a page was indexed with; a change re-indexes every page.
+
+    A dry run has no embedder, embeds nothing, and records no fingerprint.
+    """
+    if embedder is None:
+        return ""
+    return f"{embedder.model}/{embedder.dimension}/{CHUNK_ENCODING}/{CHUNK_SIZE}/{CHUNK_OVERLAP}"
 
 
 def content_hash(text: str) -> str:
@@ -121,7 +126,7 @@ def integrate(
     if not dry_run and (embedder is None or writer is None):
         raise ValueError("integrate() needs an embedder and a writer unless dry_run is set")
 
-    fingerprint = index_fingerprint()
+    fingerprint = index_fingerprint(embedder)
     summary = RunSummary(
         source=source,
         dry_run=dry_run,

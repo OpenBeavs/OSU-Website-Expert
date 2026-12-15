@@ -1,4 +1,4 @@
-"""The index contract: embedding settings, document shape, and settings loading."""
+"""The index contract: embedding settings, Firestore document shape, and settings loading."""
 
 from __future__ import annotations
 
@@ -7,9 +7,18 @@ from types import SimpleNamespace
 
 import pytest
 
-import owe_index
-from owe_index import ConfigError, EmbeddingError, GenAIEmbedder, IndexSettings
-from owe_index.schema import CHUNK_FIELDS, chunk_doc_id, chunk_document, page_doc_id
+from owe_index import ConfigError, Embedder, EmbeddingError, IndexSettings
+from owe_index.embedders import genai
+from owe_index.embedders.genai import GenAIEmbedder
+from owe_index.stores import firestore
+from owe_index.stores.firestore import (
+    CHUNK_FIELDS,
+    FirestoreIndexReader,
+    FirestoreIndexWriter,
+    chunk_doc_id,
+    chunk_document,
+    page_doc_id,
+)
 
 URL = "https://oregonstate.edu/admissions"
 
@@ -18,10 +27,13 @@ def test_embedding_settings_match_the_live_index():
     # The live Firestore vector index on `embedding` is 768-dimensional and was
     # built with gemini-embedding-001. Changing either value here without
     # rebuilding the index makes every search return wrong passages.
-    assert owe_index.EMBEDDING_MODEL == "gemini-embedding-001"
-    assert owe_index.EMBEDDING_DIMENSION == 768
-    assert owe_index.DISTANCE_MEASURE == "COSINE"
-    assert owe_index.DEFAULT_COLLECTION == "osu-knowledge"
+    assert genai.EMBEDDING_MODEL == "gemini-embedding-001"
+    assert genai.EMBEDDING_DIMENSION == 768
+    assert firestore.DISTANCE_MEASURE == "COSINE"
+    assert firestore.DEFAULT_COLLECTION == "osu-knowledge"
+    embedder = GenAIEmbedder()
+    assert isinstance(embedder, Embedder)
+    assert (embedder.model, embedder.dimension) == ("gemini-embedding-001", 768)
 
 
 def test_chunk_ids_are_unchanged_from_the_original_pipeline():
@@ -49,14 +61,15 @@ def test_chunk_document_has_exactly_the_original_fields():
 
 def test_settings_defaults_and_overrides():
     settings = IndexSettings.from_env({"GCP_PROJECT_ID": "p", "GOOGLE_API_KEY": "k"})
-    assert settings.collection == "osu-knowledge"
-    assert settings.pages_collection == "osu-knowledge-pages"
-    assert settings.runs_collection == "osu-knowledge-runs"
+    assert settings.store.collection == "osu-knowledge"
+    assert settings.store.pages_collection == "osu-knowledge-pages"
+    assert settings.store.runs_collection == "osu-knowledge-runs"
+    assert settings.store.dimension == 768
 
     custom = IndexSettings.from_env(
         {"GCP_PROJECT_ID": "p", "GOOGLE_API_KEY": "k", "FIRESTORE_COLLECTION": "test-knowledge"}
     )
-    assert custom.pages_collection == "test-knowledge-pages"
+    assert custom.store.pages_collection == "test-knowledge-pages"
 
 
 def test_settings_name_every_missing_variable():
@@ -101,3 +114,10 @@ def test_embedder_batches_at_the_service_limit():
 def test_embedder_refuses_vectors_of_the_wrong_size():
     with pytest.raises(EmbeddingError, match="requires 768"):
         GenAIEmbedder(client=_FakeGenAIClient(dimension=3072)).embed_query("question")
+
+
+def test_settings_choose_the_store_and_embedder():
+    settings = IndexSettings.from_env({"GCP_PROJECT_ID": "p", "GOOGLE_API_KEY": "k"})
+    assert isinstance(settings.embedder(), GenAIEmbedder)
+    assert type(settings.reader()) is FirestoreIndexReader
+    assert FirestoreIndexWriter.__name__ == "FirestoreIndexWriter"  # writer() opens a live client

@@ -30,7 +30,7 @@ cas.oregonstate.edu
 /auth/
 
 # ── User-generated / profile pages (high volume, low knowledge value) ─────────
-# These paths return 403 on most subdomains and contain no RAG-useful content.
+# These paths return 403 on most subdomains and contain nothing worth indexing.
 /users/
 /user/
 /profile/

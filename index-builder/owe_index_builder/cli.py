@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from owe_index import ConfigError, GenAIEmbedder, IndexSettings
+from owe_index import ConfigError, Embedder, IndexSettings, IndexWriter
 from owe_index_builder import paths
 from owe_index_builder.integrate import sources
 from owe_index_builder.integrate.pipeline import DEFAULT_WORKERS, integrate
@@ -49,10 +49,12 @@ def _configure_logging() -> None:
     )
 
 
-def _open_store(settings: IndexSettings):
-    from owe_index.firestore_store import FirestoreIndexWriter
+def _open_store(settings: IndexSettings) -> IndexWriter:
+    return settings.writer()
 
-    return FirestoreIndexWriter(settings)
+
+def _open_embedder(settings: IndexSettings) -> Embedder:
+    return settings.embedder()
 
 
 def _publish(summary: RunSummary, args: argparse.Namespace) -> None:
@@ -114,11 +116,11 @@ def cmd_integrate(args: argparse.Namespace) -> int:
     if not dry_run:
         try:
             settings = IndexSettings.from_env()
-            embedder = GenAIEmbedder(settings.api_key)
+            embedder = _open_embedder(settings)
             writer = _open_store(settings)
         except ConfigError as exc:
             return _failed(source, dry_run, str(exc), args)
-        log.info("Index: Firestore collection %s", settings.collection)
+        log.info("Index: %s", settings.store)
 
     # 3. Integrate. Pages the crawl lost count against the run, and only a
     #    crawl at full limits can make this a full refresh.
@@ -149,7 +151,7 @@ def cmd_integrate(args: argparse.Namespace) -> int:
 
     summary.crawl = loaded.crawl_summary
     if settings is not None:
-        summary.collection = settings.collection
+        summary.collection = settings.store.collection
 
     # 4. Record the run in the index, so freshness can be checked there. A run
     #    that cannot be recorded is never a clean success, and a failed run

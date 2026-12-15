@@ -28,7 +28,7 @@ COPY answering-engine/owe_answering_engine/ answering-engine/owe_answering_engin
 RUN uv sync --frozen --no-dev --no-editable --package owe-answering-engine
 
 # `adk api_server --a2a` serves each folder under /app/agents that holds an
-# agent.json. The folder name is the A2A address: /a2a/osu_rag_agent.
+# agent.json. The folder name is the A2A address: /a2a/osu_website_expert.
 COPY answering-engine/agents/ /app/agents/
 
 RUN adduser --disabled-password --gecos "" appuser
@@ -38,8 +38,8 @@ ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8080
 
 # Serves:
-#   /a2a/osu_rag_agent                               (JSON-RPC endpoint)
-#   /a2a/osu_rag_agent/.well-known/agent-card.json   (agent card)
+#   /a2a/osu_website_expert                               (JSON-RPC endpoint)
+#   /a2a/osu_website_expert/.well-known/agent-card.json   (agent card)
 #
 # --no_use_local_storage keeps sessions in memory. Without it, ADK writes a
 # session database under the agents folder, which this image deliberately

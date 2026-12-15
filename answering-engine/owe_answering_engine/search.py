@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 
-from owe_index import Embedder, GenAIEmbedder, IndexReader, IndexSettings
+from owe_index import Embedder, IndexReader, IndexSettings
 
 _lock = threading.Lock()
 _embedder: Embedder | None = None
@@ -28,11 +28,9 @@ def _clients() -> tuple[Embedder, IndexReader]:
     global _embedder, _reader
     with _lock:
         if _embedder is None or _reader is None:
-            from owe_index.firestore_store import FirestoreIndexReader
-
             settings = IndexSettings.from_env()
-            _embedder = _embedder or GenAIEmbedder(settings.api_key)
-            _reader = _reader or FirestoreIndexReader(settings)
+            _embedder = _embedder or settings.embedder()
+            _reader = _reader or settings.reader()
         return _embedder, _reader
 
 

@@ -9,8 +9,8 @@
   "defaultOutputModes": [
     "text"
   ],
-  "description": "An Oregon State University expert agent that answers questions using a RAG knowledge base of oregonstate.edu content.",
-  "name": "osu_rag_agent",
+  "description": "An Oregon State University expert agent that answers questions from the public pages of oregonstate.edu.",
+  "name": "osu_website_expert",
   "preferredTransport": "JSONRPC",
   "protocolVersion": "0.3.0",
   "skills": [
@@ -30,11 +30,11 @@
         "oregon-state",
         "university",
         "education",
-        "rag",
+        "website",
         "search"
       ]
     }
   ],
-  "url": "https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_rag_agent",
+  "url": "https://osu-rag-agent-716080272371.us-west1.run.app/a2a/osu_website_expert",
   "version": "1.0.0"
 }

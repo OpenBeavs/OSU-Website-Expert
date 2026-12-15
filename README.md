@@ -40,8 +40,8 @@ To run against real services, copy `.env.example` to `.env`, fill it in, and pas
 ```bash
 # Answering engine: the same command the container runs
 uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
-#   card: http://127.0.0.1:8080/a2a/osu_rag_agent/.well-known/agent-card.json
-#   RPC:  http://127.0.0.1:8080/a2a/osu_rag_agent
+#   card: http://127.0.0.1:8080/a2a/osu_website_expert/.well-known/agent-card.json
+#   RPC:  http://127.0.0.1:8080/a2a/osu_website_expert
 
 # Index builder
 uv run owe-index-builder integrate --source crawl --dry-run     # safe: see below
