@@ -10,6 +10,7 @@ The Design Brief uses the vocabulary of Agent-First Systems Design (AFSD). Each 
 - **Model.** A statistical engine, such as a large language model, that produces output from the context it is given. A Model starts no work and takes no action on its own output.
 - **Agent.** Software built around a Model that observes, decides, and acts within the bounds its workflow enforces. Two things mark an Agent: remove the Model and the work stops, and its choices can diverge from what its callers need in ways they cannot easily see.
 - **Autonomy.** An Agent's capacity to decide and act in context, where a small change in the situation can produce a different choice. The workflow around the Model sets its scope.
+- **Tool.** Deterministic software that a step runs, such as the crawler.
 - **Competency.** A suite of deterministic software behind an interface that waits to be driven: something outside it chooses which operation to call and when. A Competency may use a Model for one part of its work.
 - **Control Surface.** The interface through which an Agent operates a Competency, such as a command line or an MCP tool.
 - **Driver.** The Agent that chooses a Competency's steps through its Control Surface. A schedule can wake a Competency, and its Driver still chooses the steps.
@@ -53,13 +54,13 @@ The OWE is two subsystems over one store. The **Index Builder** runs the ingesti
 
 **The Index Builder** is one container that runs once and exits. Its five stages run in order within each run:
 
-![The Index Builder's AST and workflow: the host's timer or the administrator's Agent starts a run through the CLI; Crawl and Ingest fetch from oregonstate.edu, Integrate calls the embedding Model, and Write and Record write to the store.](figures/AST-2-Index-Builder.png)
+![The Index Builder's AST and workflow: the host's timer or the administrator's Agent starts a run through the CLI; Crawl runs the crawler and Integrate the chunker, both Tools; the crawler and Ingest fetch from oregonstate.edu, Integrate calls the embedding Model, and Write and Record write to the store.](figures/AST-2-Index-Builder.png)
 
 *Figure 2. The Index Builder's AST and workflow. Text transcription: `figures/AST-2-Index-Builder.png.md`.*
 
-1. **Crawl** reads each site's sitemap and fetches the pages whose date changed since the last run (daily), or every page it can reach (weekly), and notes each page that answers 404 or 410 or redirects (Q12).
+1. **Crawl** runs the crawler, which fetches the indexed pages whose sitemap date changed since the last run and any new links on them (daily), or every page a chain of links from the seed list reaches (weekly), under the page-selection rules below, and notes each page that answers 404 or 410 or redirects (Q12).
 2. **Ingest** converts each linked PDF, Word file, spreadsheet, and slide deck to text, under its own URL (Q15). How it treats tables and scanned pages is settled with the retrieval method (Open questions).
-3. **Integrate** splits each page's text into passages and embeds them with the configured embedding model. Whether a Model also writes a note placing each passage in its page (contextual retrieval) is settled with the retrieval method.
+3. **Integrate** splits each page's text into passages and embeds them with the configured embedding model. The chunker does the splitting. A Model writes a note placing each passage in its page only if the retrieval order below calls for it.
 4. **Write** replaces each changed page in the index in one transaction, and removes the pages found dead.
 5. **Record** writes the run's record, written even when the run fails partway (Q4), and the run's model calls and cost to the usage log (Q13).
 
@@ -86,16 +87,33 @@ A refresh uses no second copy, because a daily run changes a few dozen pages, an
 
 Two Index Builder runs never write at once. A weekly crawl can still be running when the next daily run starts, so each run takes a PostgreSQL advisory lock as it begins, and a run that finds the lock held records "skipped: a run is in progress" and exits. The store holds the lock, so the rule works the same under every host's timer (John, 2026-12-15).
 
+## Page selection and retrieval
+
+**Page selection.** The index holds only what is expressly linked (Q12), and these rules decide which pages the crawl reaches and keeps (John, 2026-12-15):
+
+- No depth limit: links alone bound the crawl, within `*.oregonstate.edu` and the exclusion list.
+- A page cap serves only as a safety stop, and a run that hits it is recorded as failed. It starts at 5,000; John may raise it to 10,000.
+- A page under 150 words, often a hub page, has its links followed and stays out of the index.
+- Sitemaps choose the daily run's pages, the indexed pages whose date changed plus new links on them, and serve as a coverage check in the run record. A sitemap never adds a page on its own.
+- A page that loses its last link, or keeps failing with an error other than 404 or 410, leaves the index after two weekly crawls in a row.
+
+Every number and switch in these rules is a setting in the deployment configuration file, so the OWE administrators can try combinations of page-selection policy with no code change. Each run record names the settings it ran under, so Q14's test set can compare one combination with another.
+
+**Retrieval.** The retrieval method is built in this order, cheapest first, stopping when Q14's test set scores well enough (John, 2026-12-15):
+
+1. Build the test set. John then sets the target share of questions whose answering page lands in the top five.
+2. Keep each page's headings, lists, and tables, split passages at headings, and start each passage with the page title and heading path. No Model takes part.
+3. Add PostgreSQL full-text search beside the vector search and combine the two rankings, for exact names such as "CS 161".
+4. Have a Model write a short note placing each passage in its page before embedding (contextual retrieval), only if steps 2 and 3 fall short.
+5. Rerank last, because reranking costs on every question.
+
+Each addition is a setting, so the test set can compare a configuration with and without it. Model calls at build time get their own line in the usage log, outside the answering budget (Q13).
+
 ## Agent or Competency
 
 **The Index Builder is a Competency.** It runs a fixed procedure, its Control Surface is its command line (`run`, `crawl`, `integrate`, `freshness`), and its Driver is an administrator's Agent; the host's timer wakes it with a fixed command. If the retrieval method adds a Model to write passage notes, that Model works at the margin of the procedure, and the Index Builder stays a Competency.
 
-**The Answering Engine is the contested case.** Two readings hold:
-
-- **An Agent:** the Model is central, since without it nothing is answered, and its reply can depart from what the pages say in ways the caller cannot see. AFSD's own glossary uses an expert answering questions about a university's website as its example of an Infrastructure Agent.
-- **A Competency:** its workflow is fixed (Q10), and AFSD's negotiability test assigns a system whose internal workflow is non-negotiable to the Competency side.
-
-**Recommendation: an Infrastructure Agent with a Non-Negotiable Workflow.** The deciding fact is the second factor that marks an Agent: the Model's choices about what to say can diverge from what its Client needs, unseen. That divergence is what the Agency Charter exists to bound, so the OWE needs one. The fixed workflow stays, and it keeps the Agent's Autonomy to two judgments: the coverage score and the wording of the reply. (John decides.)
+**The Answering Engine is an Infrastructure Agent with a Non-Negotiable Workflow** (John, 2026-12-15), as most expert Agents in the OpenBeavs federation are. Its Model is central, since without it nothing is answered, and the Model's choices about what to say can diverge from what its Client needs, unseen. That divergence is what the Agency Charter exists to bound, so the OWE needs one. The fixed workflow (Q10) keeps the Agent's Autonomy to two judgments: the coverage score and the wording of the reply.
 
 ## Problem Classes and Client Value Proposition
 
@@ -120,21 +138,20 @@ Two Index Builder runs never write at once. A weekly crawl can still be running 
 - Each deployment's configuration file names the Model for each purpose; the code names none. `gemini-2.5-flash` is retired as the model of choice (John, 2026-12-14).
 - The same containers run on any host: local, Azure, or GCP. The host's timer wakes the Index Builder; nothing at run time depends on GitHub (John, 2026-12-14).
 - The host's timer holds three entries: the daily crawl, the weekly crawl, and the usage log every 12 hours, which the Index Builder's container writes when run with its usage command. A timer starts a container directly, with no Model between them; Foundry Routines, which start an agent with a prompt, were set aside for that reason and because they exist only on Azure (John, 2026-12-15).
+- The store is PostgreSQL with pgvector, on a server of the OWE's own, so the same code runs on Azure, GCP, AWS, or a local container (John, 2026-12-15).
 - Index Builder runs never overlap: each takes a PostgreSQL advisory lock, and a run that finds it held exits as skipped (John, 2026-12-15).
 - A daily sitemap-guided crawl and a weekly full crawl; dead pages leave the index (Q12).
 - The index holds only what is expressly linked: a page enters only when a chain of links from the seed list reaches it, and a sitemap never adds a page on its own (John, 2026-12-15; Q12).
-- The host alerts a person when no refresh has succeeded in 36 hours (Q5).
+- The OWE reports a stopped refresh in the logs the OWE administrators poll, and sends no alerts of its own (John, 2026-12-15): each run record and each 12-hour usage-log entry opens with whether a refresh has succeeded in the last 36 hours (Q5).
+- The question log keeps each question for 90 days, then deletes it (John, 2026-12-15; Q14).
+- The name `osu_website_expert` reaches callers at the cutover to Azure, which moves the Agent Registry entry once, for the new host and the new name together (John, 2026-12-15).
 - Each part runs under an identity of its own with only the rights it uses, and every resource is the OWE's own (Q7, Q8).
 - A local instance, crawling a named subtree, proves the OWE whole before each deployment (#10).
 
 ## Open questions
 
-- **The store.** Recommended: PostgreSQL with pgvector on a server of the OWE's own, because the same code then runs on Azure, GCP, AWS, or a local container, and because the per-page transaction and the index switch above both rest on it. (John decides.)
-- **Agent or Competency for the Answering Engine,** above. (John decides.)
-- **The ingestion and retrieval method,** including whether ingestion flags likely prompt injection, settled in one design session before the design set is final and judged with Q14's test set.
-- **Who receives Q5's alert** when the refresh stops.
-- **How long the question log is kept** before deletion (Q14).
-- **How the OWE is listed in the Agent Registry** for MVP 0, and **which deployment first carries the name `osu_website_expert`**, which must move the Registry entry from `…/a2a/osu_rag_agent` at the same moment.
+- **The retrieval details:** how tables and spreadsheet rows become passages, whether scanned PDFs get text recognition, whether ingestion labels likely prompt injection for review (Q17), and the test set's target share, which John sets once the test set exists.
+- **How the OWE is listed in the Agent Registry** for MVP 0.
 - **Faith's pass** on what the register has forgotten.
 
 ## What exists today: keep or replace
@@ -149,7 +166,7 @@ The two subsystems already exist as packages in this repository (at `a237d3f`): 
 | `index/owe_index/config.py` | 70 | Fixes `gemini-embedding-001`, 768 dimensions, and Google's batch size of 100 in code | **Replace** with the deployment configuration file |
 | `index/owe_index/firestore_store.py` | 194 | Firestore | **Replace** with a PostgreSQL store; delete at cutover |
 | `index/owe_index/testing.py`: fakes for tests | 234 | None | **Keep** |
-| `index-builder/.../scrape/crawler.py` | 1,251 | None: `requests`, Playwright for script-built pages, `robots.txt`, the exclusion list | **Keep, and extend:** sitemap-guided mode, scope by URL prefix, dead pages reported (Q12), document links followed rather than skipped (Q15). Its interactive control console (`crawl_ctrl.txt`) serves a person at a terminal and does nothing in a scheduled container; leave it |
+| `index-builder/.../scrape/crawler.py` | 1,251 | None: `requests`, Playwright for script-built pages, `robots.txt`, the exclusion list | **Keep, and extend:** sitemap-guided mode, scope by URL prefix, the page-selection rules as settings, dead and unlinked pages reported (Q12), document links followed rather than skipped (Q15). Its interactive control console (`crawl_ctrl.txt`) serves a person at a terminal and does nothing in a scheduled container; leave it |
 | `index-builder/.../integrate/`: pipeline, sources, text, summary | 673 | None | **Keep;** the ingestion stage (Q15) is added in front of it |
 | `index-builder/.../cli.py` | 345 | Writes a summary to GitHub's step page when `GITHUB_STEP_SUMMARY` is set | **Keep;** drop the GitHub summary, and open the store named by configuration |
 | `answering-engine/.../search.py` | 75 | Opens the Firestore reader | **Keep** the search; open the store named by configuration |

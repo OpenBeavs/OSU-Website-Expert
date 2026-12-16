@@ -35,7 +35,7 @@ A **posed** pattern is a guess about use, recorded as written and left unanswere
 ### Q14. Does the search return the pages that answer the question?
 
 - **Source.** Posed by Claude, 2026-12-14, after noting that every other pattern assumes the search works and that Q10's coverage score cannot tell a gap in the site from a search that missed. Accepted by John the same day.
-- **Demand.** A fixed set of test questions, each paired with the pages known to answer it, run against every index build and every change to chunking, embedding, or retrieval, reporting the share of questions whose answering page lands in the top five. Questions come from Q13's question log, real questions people asked, and a person who knows OSU marks the pages that answer each. The log holds question text, which users may fill with personal details, so it stays in the OWE's own store and is deleted after a set period.
+- **Demand.** A fixed set of test questions, each paired with the pages known to answer it, run against every index build and every change to chunking, embedding, or retrieval, reporting the share of questions whose answering page lands in the top five. Questions come from Q13's question log, real questions people asked, and a person who knows OSU marks the pages that answer each. The log holds question text, which users may fill with personal details, so it stays in the OWE's own store and is deleted after 90 days (John, 2026-12-15).
 - **Rating.** No. Nothing measures whether the search finds the right pages.
 
 ### Q11. Does the answer depend on who asked?
@@ -67,7 +67,7 @@ A **posed** pattern is a guess about use, recorded as written and left unanswere
 ### Q5. Who learns that the refresh has stopped, and how soon?
 
 - **Source.** Observed: GitHub disabled the schedule for inactivity and no one knew for four months (HISTORY, 2026-11-13).
-- **Demand.** An alert to a named person when no successful refresh has finished in 36 hours, raised by the deployment host.
+- **Demand.** A stopped refresh shows in the logs the OWE administrators poll (John, 2026-12-15): each run record and each 12-hour usage-log entry opens with whether a refresh has succeeded in the last 36 hours. The OWE sends no alerts of its own, since no paging or email system stands ready to carry them.
 - **Rating.** No. The `freshness` command exists, and nothing runs it or tells anyone.
 
 ### Q12. Is any page in the index gone from the site?

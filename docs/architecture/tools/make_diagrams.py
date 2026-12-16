@@ -41,6 +41,7 @@ KINDS = {
     "person": ("#EFEFEF", "#6B6B6B", INK, "Person"),
     "agent": ("#DCE9F8", "#2F6DB5", INK, "Agent: a Model at the center of its work"),
     "competency": ("#DDF1E3", "#2E8B57", INK, "Competency: a fixed procedure a Driver runs"),
+    "tool": ("#EFE7F7", "#6B4FA0", INK, "Tool: deterministic software a step runs"),
     "store": ("#FCEFD2", "#B7791F", INK, "Store: the OWE's records"),
     "plain": ("#FFFFFF", "#6B6B6B", INK, "Outside service, host service, or file"),
     "surface": ("#C8372D", "#C8372D", "#FFFFFF", "Control surface: the one way in"),
@@ -1056,10 +1057,10 @@ def figure_index_builder() -> dict:
             (
                 names[0],
                 [
-                    "Daily: pages whose sitemap",
-                    "date changed. Weekly: every",
-                    "reachable page. Notes 404,",
-                    "410, redirects (Q12).",
+                    "Daily: indexed pages whose",
+                    "sitemap date changed. Weekly:",
+                    "every linked page. Notes",
+                    "404, 410, redirects (Q12).",
                 ],
                 False,
             ),
@@ -1128,9 +1129,27 @@ def figure_index_builder() -> dict:
     boxes += steps
     boxes += [
         {
+            "kind": "tool",
+            "x": 100,
+            "y": 505,
+            "w": 230,
+            "h": 52,
+            "title": "Crawler",
+            "lines": ["follows links; page policy"],
+        },
+        {
+            "kind": "tool",
+            "x": 630,
+            "y": 505,
+            "w": 150,
+            "h": 52,
+            "title": "Chunker",
+            "lines": ["splits passages"],
+        },
+        {
             "kind": "plain",
             "x": 100,
-            "y": 640,
+            "y": 660,
             "w": 495,
             "h": 80,
             "title": "oregonstate.edu",
@@ -1139,7 +1158,7 @@ def figure_index_builder() -> dict:
         {
             "kind": "plain",
             "x": 630,
-            "y": 640,
+            "y": 660,
             "w": 230,
             "h": 80,
             "title": "Model providers",
@@ -1148,7 +1167,7 @@ def figure_index_builder() -> dict:
         {
             "kind": "store",
             "x": 895,
-            "y": 640,
+            "y": 660,
             "w": 495,
             "h": 80,
             "title": "Store",
@@ -1193,52 +1212,66 @@ def figure_index_builder() -> dict:
     edges += [
         {
             "style": "call",
-            "points": [(215, 485), (215, 640)],
+            "points": [(215, 485), (215, 505)],
             "src": names[0],
-            "dst": "oregonstate.edu",
-            "label": ["fetches sitemaps", "and pages"],
-            "at": (223, 540),
+            "dst": "Crawler",
+            "says": "runs its Tool",
         },
         {
             "style": "call",
-            "points": [(480, 485), (480, 640)],
+            "points": [(215, 557), (215, 660)],
+            "src": "Crawler",
+            "dst": "oregonstate.edu",
+            "label": ["fetches sitemaps", "and pages"],
+            "at": (223, 595),
+        },
+        {
+            "style": "call",
+            "points": [(480, 485), (480, 660)],
             "src": names[1],
             "dst": "oregonstate.edu",
             "label": ["fetches linked", "documents"],
-            "at": (488, 540),
+            "at": (488, 595),
         },
         {
             "style": "call",
-            "points": [(700, 485), (700, 640)],
+            "points": [(705, 485), (705, 505)],
+            "src": names[2],
+            "dst": "Chunker",
+            "says": "runs its Tool",
+        },
+        {
+            "style": "call",
+            "points": [(805, 485), (805, 660)],
             "src": names[2],
             "dst": "Model providers",
             "label": ["embeds"],
-            "at": (692, 540),
+            "at": (797, 595),
             "anchor": "end",
         },
         {
             "style": "open",
-            "points": [(800, 485), (800, 640)],
+            "points": [(845, 485), (845, 660)],
             "src": names[2],
             "dst": "Model providers",
-            "label": ["context notes:", "settled in step 3"],
-            "at": (808, 540),
+            "label": ["context notes: only", "if the test set needs"],
+            "at": (853, 595),
         },
         {
             "style": "data",
-            "points": [(1010, 485), (1010, 640)],
+            "points": [(1050, 485), (1050, 660)],
             "src": names[3],
             "dst": "Store",
             "label": ["one transaction", "per page"],
-            "at": (1018, 540),
+            "at": (1058, 595),
         },
         {
             "style": "data",
-            "points": [(1275, 485), (1275, 640)],
+            "points": [(1275, 485), (1275, 660)],
             "src": names[4],
             "dst": "Store",
             "label": ["writes the run", "record and usage"],
-            "at": (1283, 540),
+            "at": (1283, 595),
         },
     ]
     return {
@@ -1246,16 +1279,16 @@ def figure_index_builder() -> dict:
         "title": "Index Builder: AST and workflow",
         "subtitle": "The Competency that the host's timer or an "
         "administrator runs: one run, then exit. Design "
-        "Brief, v2026-1215.",
+        "Brief, 2026-12-15.",
         "width": 1500,
-        "height": 850,
-        "key_y": 760,
+        "height": 915,
+        "key_y": 790,
         "boundaries": [
             {
                 "x": 60,
                 "y": 235,
                 "w": 1380,
-                "h": 365,
+                "h": 390,
                 "fill": "#EEF8F1",
                 "stroke": "#2E8B57",
                 "label": [
@@ -1273,9 +1306,9 @@ def figure_index_builder() -> dict:
                 "x": 330,
                 "y": 334,
                 "lines": [
-                    "Its Driver, the timer or the "
-                    "administrator's Agent, chooses the "
-                    "command and the scope."
+                    "Its Driver, the administrator's "
+                    "Agent, chooses the command and the "
+                    "scope; the timer wakes it with a fixed command."
                 ],
             }
         ],
