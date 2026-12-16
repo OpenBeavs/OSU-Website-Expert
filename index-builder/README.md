@@ -6,7 +6,7 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 - **Writes:** the index, through `owe-index`. Nothing else.
 - **Skips unchanged pages:** each page's content hash is stored in the index, so the skip works on any machine, including a GitHub runner that starts empty.
 - **Runs:** GitHub Actions starts it (`.github/workflows/etl.yml`) on a daily timer or by hand. `Dockerfile` packages it for a job runner; nothing uses that image yet.
-- **Environment:** the index's variables, the crawl limits (`CRAWL_MAX_DEPTH`, `CRAWL_MAX_PAGES`, `CRAWL_DELAY`, and the rest in `.env.example`), and `ETL_MAX_WORKERS`. `OWE_SEEDS_FILE`, `OWE_EXCLUSIONS_FILE`, and `OWE_CRAWL_OUTPUT` override file locations.
+- **Environment:** `OWE_CONFIG`, naming the deployment's configuration file ([index/README.md](../index/README.md)), whose `page_cap` then replaces `CRAWL_MAX_PAGES`; the index's variables, the crawl limits (`CRAWL_MAX_DEPTH`, `CRAWL_MAX_PAGES`, `CRAWL_DELAY`, and the rest in `.env.example`), and `ETL_MAX_WORKERS`. `OWE_SEEDS_FILE`, `OWE_EXCLUSIONS_FILE`, and `OWE_CRAWL_OUTPUT` override file locations.
 - **Tools:** `tools/visualize.py` draws the graph of a crawl from `discovered_urls.json`.
 
 ## Commands

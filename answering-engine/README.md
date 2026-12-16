@@ -7,8 +7,8 @@ The A2A server the OpenBeavs Chat System calls. It searches the index for the pa
   - `POST /a2a/osu_website_expert` (JSON-RPC, A2A protocol 0.3.0)
   - `GET /a2a/osu_website_expert/.well-known/agent-card.json`
 - **Accepts:** anonymous and signed-in requests alike, because the OWE serves public pages.
-- **Calls:** the embedding model for each question, and its LLM (`gemini-2.5-flash`). It never calls the Chat System.
-- **Environment:** `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`. They are read on the first question, so the server starts and serves its card without them.
+- **Calls:** the embedding model for each question, and its LLM: the configuration file's `[answering] model`, or `gemini-2.5-flash` when none is named. It never calls the Chat System.
+- **Environment:** `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`, or `OWE_CONFIG` naming the deployment's configuration file ([index/README.md](../index/README.md)). The index's settings are read on the first question, so the server starts and serves its card without them; the file's `[answering]` section is read at start.
 
 ## Layout
 

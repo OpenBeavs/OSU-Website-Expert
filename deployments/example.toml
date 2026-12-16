@@ -1,0 +1,78 @@
+# A deployment's configuration file, with every setting at its default.
+#
+# Copy it, change what the deployment needs, and name the copy in the
+# environment variable OWE_CONFIG:
+#
+#   OWE_CONFIG=deployments/mine.toml uv run owe-index-builder run
+#
+# A setting left out takes the default shown here, and a misspelled setting
+# stops the run with an error. The file holds no secret: it names the
+# environment variable that carries each key. The Design Brief
+# (docs/architecture/design-brief.md) explains each rule; the code that reads
+# this file is index/owe_index/config.py.
+
+[store]
+# Where the index lives. This build has: "firestore".
+kind = "firestore"
+# Firestore: the Google Cloud project. Empty means "read GCP_PROJECT_ID".
+project = ""
+# The collection of passages. Page records and run records go to
+# "<collection>-pages" and "<collection>-runs" unless named here.
+collection = "osu-knowledge"
+pages_collection = ""
+runs_collection = ""
+
+[embedding]
+# The Model that embeds pages and questions alike. Changing the model or the
+# dimension re-indexes every page on the next run, and the store's vector
+# index must hold vectors of the new size.
+# This build has the provider "google-genai".
+provider = "google-genai"
+# Empty and 0 mean the provider's own: gemini-embedding-001, 768 dimensions.
+model = ""
+dimension = 0
+# The environment variable that carries the provider's key.
+api_key_env = "GOOGLE_API_KEY"
+
+[answering]
+# The Model that writes the reply. Empty means the Answering Engine's own
+# default, the model the live service runs.
+provider = "google-genai"
+model = ""
+
+[page_selection]
+# Which pages the crawl reaches and the index keeps. The page cap takes effect
+# today. The other settings are read and checked, and take effect when the
+# Index Builder gains the rules that use them (issue #9).
+#
+# max_depth: links followed from a seed. Leave it out for no limit.
+# max_depth = 3
+#
+# A safety stop on the pages one crawl fetches.
+page_cap = 5000
+# A page with fewer words has its links followed and stays out of the index.
+short_page_words = 150
+# Sitemaps choose the daily run's pages: those whose date changed.
+sitemaps_choose_daily_pages = true
+# Sitemaps are compared with the crawl, as a coverage check in the run record.
+sitemaps_check_coverage = true
+# Weekly crawls in a row before an unlinked or failing page leaves the index.
+weekly_crawls_before_removal = 2
+
+[retrieval]
+# One switch for each step of the retrieval order, all off by default. They
+# are read and checked today; no step is built yet.
+#
+# Split passages at headings; start each with the page title and heading path.
+heading_passages = false
+# PostgreSQL full-text search beside the vector search, rankings combined.
+full_text_search = false
+# A Model writes a note placing each passage in its page before embedding.
+passage_notes = false
+# Rerank the passages found, on every question.
+rerank = false
+
+[question_log]
+# Days a question is kept before it is deleted. Read and checked today; the
+# question log arrives with the PostgreSQL store (issue #7).
+retention_days = 90
