@@ -22,7 +22,6 @@ PACKAGES = {
     "owe_index_builder": REPO / "index-builder" / "owe_index_builder",
     "owe_answering_engine": REPO / "answering-engine" / "owe_answering_engine",
 }
-AGENT_DIR = REPO / "answering-engine" / "agents"
 
 
 def imported_modules(folder: Path) -> set[str]:
@@ -51,7 +50,9 @@ def test_the_index_builder_does_not_import_the_answering_engine():
 
 
 def test_the_answering_engine_does_not_import_the_index_builder_or_scraper_libraries():
-    imports = imported_modules(PACKAGES["owe_answering_engine"]) | imported_modules(AGENT_DIR)
+    imports = imported_modules(PACKAGES["owe_answering_engine"])
+    # The Model decides nothing about the sequence, so no agent framework belongs here.
+    assert "adk" not in imports
     assert "owe_index_builder" not in imports
     assert not imports & {
         "bs4",
@@ -77,8 +78,25 @@ def test_only_the_index_talks_to_the_store_and_the_embedding_service():
         source = "\n".join(p.read_text(encoding="utf-8") for p in PACKAGES[name].rglob("*.py"))
         assert "google.cloud" not in source, f"{name} imports Firestore directly"
         assert "psycopg" not in source, f"{name} talks to PostgreSQL directly"
-        assert "from google import genai" not in source, f"{name} calls the embedding API directly"
-        assert "embed_content" not in source
+        assert "embed_content" not in source, f"{name} calls the embedding API directly"
+    # Google GenAI is imported in one more place: the Answering Engine's own
+    # provider for the answering Model, which embeds nothing.
+    importers = sorted(
+        path.relative_to(REPO).as_posix()
+        for name in ("owe_index_builder", "owe_answering_engine")
+        for path in PACKAGES[name].rglob("*.py")
+        if "from google import genai" in path.read_text(encoding="utf-8")
+    )
+    assert importers == ["answering-engine/owe_answering_engine/models/genai.py"]
+
+
+def test_the_answering_engine_names_no_model():
+    # The deployment's configuration file names the Model for each purpose.
+    source = "\n".join(
+        p.read_text(encoding="utf-8") for p in PACKAGES["owe_answering_engine"].rglob("*.py")
+    )
+    for name in ("gemini-", "gpt-", "claude-"):
+        assert name not in source, f"the Answering Engine's code names a Model ({name})"
 
 
 def test_the_embedding_model_and_size_are_defined_once():
@@ -117,7 +135,8 @@ def _locked_dependencies(package: str) -> set[str]:
 
 def test_the_answering_engine_image_carries_no_scraper_dependencies():
     locked = _locked_dependencies("owe-answering-engine")
-    assert "google-adk" in locked and "a2a-sdk" in locked
+    assert "a2a-sdk" in locked and "uvicorn" in locked and "httpx" in locked
+    assert "google-adk" not in locked  # the Model no longer decides whether to search
     assert not locked & {
         "beautifulsoup4", "lxml", "playwright", "tiktoken", "langchain-text-splitters",
     }  # fmt: skip
@@ -131,5 +150,5 @@ def test_the_index_builder_carries_no_agent_framework():
 
 def test_the_lock_file_pins_the_a2a_contract_production_serves():
     lock = (REPO / "uv.lock").read_text(encoding="utf-8")
-    assert re.search(r'name = "google-adk"\nversion = "1\.31\.1"', lock)
-    assert re.search(r'name = "a2a-sdk"\nversion = "0\.3\.\d+"', lock)
+    assert 'name = "google-adk"' not in lock
+    assert re.search(r'name = "a2a-sdk"\nversion = "0\.3\.26"', lock)

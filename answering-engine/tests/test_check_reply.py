@@ -1,6 +1,6 @@
 """The reply check CI runs against the built container.
 
-It must accept exactly what a healthy server without credentials sends, and
+It must accept exactly what a healthy server without configuration sends, and
 reject everything else, including replies that only look fine in the logs.
 """
 
@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from .conftest import AGENTS_DIR, ANSWER, build_container_app
+from owe_answering_engine.server import OweExecutor, build_app
+
+from .conftest import MODEL_ANSWER
 
 CHECK_PATH = Path(__file__).resolve().parent.parent / "deploy" / "check_reply.py"
 spec = importlib.util.spec_from_file_location("owe_check_reply", CHECK_PATH)
@@ -48,7 +50,7 @@ def task_reply(state: str, text: str, *, artifacts: list | None = None) -> dict:
             "kind": "task",
             "id": "t-1",
             "contextId": "c-1",
-            "metadata": {"adk_app_name": "osu_website_expert", "adk_session_id": "c-1"},
+            "metadata": {"owe_agent": "osu_website_expert"},
             "status": {
                 "state": state,
                 "message": {"kind": "message", "parts": [{"kind": "text", "text": text}]},
@@ -58,50 +60,63 @@ def task_reply(state: str, text: str, *, artifacts: list | None = None) -> dict:
     }
 
 
-NO_KEY = task_reply("failed", "No API key was provided. Please pass a valid API key.")
+NO_KEY = task_reply(
+    "failed",
+    "The OSU Website Expert could not answer: Missing required environment variable(s): "
+    "GCP_PROJECT_ID, GOOGLE_API_KEY",
+)
 
 
-def passes(reply, expect="no-credentials", request_id="ci") -> str:
+def passes(reply, expect="not-configured", request_id="ci") -> str:
     return check.check_reply(reply, request_id=request_id, expect=expect)
 
 
-def rejects(reply, match, expect="no-credentials", request_id="ci"):
+def rejects(reply, match, expect="not-configured", request_id="ci"):
     with pytest.raises(check.ReplyError, match=match):
         check.check_reply(reply, request_id=request_id, expect=expect)
 
 
-# -- against the real server, built from the container's command ----------------------
+# -- against the real server ----------------------------------------------------------
 
 
-def test_the_real_server_without_credentials_sends_the_reply_ci_expects(monkeypatch):
-    """No scripted model here: this is the path the container takes in CI. The
-    request stops at the model call because there is no API key, which happens
-    before anything is sent over the network."""
-    for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
+def test_the_real_server_without_configuration_sends_the_reply_ci_expects(monkeypatch):
+    """No scripted Model here: this is the path the container takes in CI. The
+    request stops when the workflow opens its store and Models, because nothing
+    is configured, which happens before anything is sent over the network."""
+    for name in ("OWE_CONFIG", "GCP_PROJECT_ID", "GOOGLE_API_KEY", "OWE_DATABASE_URL"):
         monkeypatch.delenv(name, raising=False)
 
-    with TestClient(build_container_app(AGENTS_DIR, monkeypatch)) as http:
+    with TestClient(build_app()) as http:
         response = http.post(RPC_PATH, json=CI_REQUEST)
 
     assert response.status_code == 200
-    assert "API key" in passes(response.json())
+    assert "environment variable" in passes(response.json())
     rejects(response.json(), "expected a completed task", expect="answer")
 
 
-def test_the_real_server_with_a_working_model_sends_an_answer(
-    search_backend, scripted_model, monkeypatch
-):
-    with TestClient(build_container_app(AGENTS_DIR, monkeypatch)) as http:
+def test_the_real_server_with_a_working_model_sends_an_answer(engine):
+    parts = engine()
+    with TestClient(build_app(OweExecutor(lambda: parts.answerer))) as http:
         reply = http.post(RPC_PATH, json=CI_REQUEST).json()
 
-    assert ANSWER[:40] in passes(reply, expect="answer")
-    rejects(reply, "expected the task to fail for lack of an API key")
+    assert MODEL_ANSWER[:40] in passes(reply, expect="answer")
+    rejects(reply, "expected the task to fail for lack of configuration")
 
 
-def test_the_real_server_s_error_for_an_unknown_method_is_rejected(monkeypatch):
-    with TestClient(build_container_app(AGENTS_DIR, monkeypatch)) as http:
+def test_the_real_server_s_error_for_an_unknown_method_is_rejected():
+    with TestClient(build_app()) as http:
         reply = http.post(RPC_PATH, json={**CI_REQUEST, "method": "no/such/method"}).json()
     rejects(reply, "JSON-RPC error")
+
+
+def test_a_refusal_for_the_budget_is_rejected_and_names_the_budget():
+    refusal = {
+        "jsonrpc": "2.0",
+        "id": "ci",
+        "error": {"code": -32050, "message": "Answering budget exhausted: $250.00 spent"},
+    }
+    rejects(refusal, "Answering budget exhausted")
+    rejects(refusal, "Answering budget exhausted", expect="answer")
 
 
 # -- everything else is rejected --------------------------------------------------------
@@ -119,11 +134,16 @@ def test_a_storage_failure_is_rejected_even_though_the_task_failed_as_tasks_do_i
 
 
 def test_a_failure_for_any_other_reason_is_rejected():
-    rejects(task_reply("failed", "KeyError: 'root_agent'"), "other than missing credentials")
-    rejects(task_reply("failed", ""), "other than missing credentials")
+    rejects(task_reply("failed", "KeyError: 'answerer'"), "other than missing configuration")
+    rejects(task_reply("failed", ""), "other than missing configuration")
+    # A Model that is unreachable is a real failure, not a container without configuration.
+    rejects(
+        task_reply("failed", "The call to deployment gpt-4.1-mini failed: no route"),
+        "other than missing configuration",
+    )
 
 
-def test_a_task_that_did_not_fail_is_rejected_when_no_credentials_exist():
+def test_a_task_that_did_not_fail_is_rejected_when_nothing_is_configured():
     rejects(task_reply("completed", "answer"), "expected the task to fail")
     rejects(task_reply("working", ""), "expected the task to fail")
 
@@ -136,8 +156,8 @@ def test_a_task_that_did_not_fail_is_rejected_when_no_credentials_exist():
         (lambda r: r.update(id="someone-else"), "does not match request id"),
         (lambda r: r.pop("result"), "not an A2A task"),
         (lambda r: r["result"].update(kind="message"), "not an A2A task"),
-        (lambda r: r["result"]["metadata"].pop("adk_session_id"), "no session was created"),
-        (lambda r: r["result"]["metadata"].update(adk_app_name="other"), "not handled by"),
+        (lambda r: r["result"]["metadata"].pop("owe_agent"), "not handled by"),
+        (lambda r: r["result"]["metadata"].update(owe_agent="other"), "not handled by"),
         (lambda r: r.update(error={"code": -32603, "message": "Internal error"}), "JSON-RPC error"),
     ],
 )
@@ -167,7 +187,7 @@ def run_cli(tmp_path, content: str | None, *extra) -> int:
     path = tmp_path / "reply.json"
     if content is not None:
         path.write_text(content, encoding="utf-8")
-    return check.main([str(path), "--request-id", "ci", "--expect", "no-credentials", *extra])
+    return check.main([str(path), "--request-id", "ci", "--expect", "not-configured", *extra])
 
 
 def test_command_line_exit_codes(tmp_path, capsys):
@@ -199,7 +219,7 @@ def test_ci_runs_this_check_and_lets_curl_fail_the_step():
     assert "curl --fail-with-body --silent --show-error --max-time 60" in step
     assert (
         "python3 answering-engine/deploy/check_reply.py reply.json "
-        "--request-id ci --expect no-credentials" in step
+        "--request-id ci --expect not-configured" in step
     )
     # Nothing may swallow a failed request or a failed check.
     post = step[step.index("curl --fail-with-body") : step.index("docker logs engine > engine.log")]

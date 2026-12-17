@@ -30,10 +30,6 @@ addopts = "--import-mode=importlib -ra -m 'not network'"
 testpaths = ["index/tests", "index-builder/tests", "answering-engine/tests", "tests/end-to-end"]
 filterwarnings = [
     "ignore::FutureWarning:google.*",
-    "ignore::DeprecationWarning:authlib.*",
-    "ignore::authlib.deprecate.AuthlibDeprecationWarning",
-    "ignore::UserWarning:google.adk.*",
-    "ignore:.*EXPERIMENTAL.*:UserWarning",
 ]
 markers = [
     "network: needs internet access (deselected by default in CI; run with -m network)",

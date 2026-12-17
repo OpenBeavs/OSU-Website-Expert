@@ -1,4 +1,4 @@
-"""Offline stand-ins for the embedding service.
+"""Offline stand-ins for the embedding service and the usage log.
 
 Tests in all three packages use these, so nothing calls a paid model. The
 in-memory Firestore client is ``owe_index.stores.firestore_fake``.
@@ -9,8 +9,12 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
 
 from owe_index.embedders.genai import EMBEDDING_DIMENSION
+from owe_index.usage import BUDGET_PURPOSES, ModelCall, check_calls
 
 
 class FakeEmbedder:
@@ -56,3 +60,47 @@ class FailingEmbedder(FakeEmbedder):
         if any(marker in text for text in texts for marker in self.fail_on):
             raise RuntimeError("simulated embedding outage")
         return super().embed_documents(texts)
+
+
+@dataclass
+class LoggedQuestion:
+    asked_at: datetime
+    question: str
+    outcome: str
+    coverage_score: int | None
+    calls: list[ModelCall] = field(default_factory=list)
+
+
+class MemoryUsageLog:
+    """A usage log kept in memory, with the PostgreSQL log's behaviour."""
+
+    def __init__(self) -> None:
+        self.questions: list[LoggedQuestion] = []
+
+    def answering_cost_since(self, since: datetime) -> Decimal:
+        return sum(
+            (
+                call.cost_usd
+                for entry in self.questions
+                if entry.asked_at >= since
+                for call in entry.calls
+                if call.purpose in BUDGET_PURPOSES and call.cost_usd is not None
+            ),
+            Decimal(0),
+        )
+
+    def record(
+        self,
+        *,
+        question: str,
+        outcome: str,
+        coverage_score: int | None,
+        calls: Sequence[ModelCall],
+        asked_at: datetime | None = None,
+    ) -> None:
+        check_calls(calls)
+        self.questions.append(
+            LoggedQuestion(
+                asked_at or datetime.now(UTC), question, outcome, coverage_score, list(calls)
+            )
+        )

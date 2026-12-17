@@ -54,10 +54,10 @@ class PostgresTestDatabase:
 
         return self._track(PostgresIndexReader(settings or self.settings))
 
-    def question_log(self):
-        from owe_index.stores.postgres import PostgresQuestionLog
+    def usage_log(self):
+        from owe_index.stores.postgres import PostgresUsageLog
 
-        return self._track(PostgresQuestionLog(self.settings))
+        return self._track(PostgresUsageLog(self.settings))
 
     def query(self, statement: str, parameters: tuple = ()) -> list[tuple]:
         """Run one statement on a connection of the test's own. ``{schema}`` is filled in."""

@@ -7,7 +7,6 @@ skipped without ``OWE_TEST_DATABASE_URL`` (see ``conftest.py``).
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -164,7 +163,14 @@ def test_a_rebuild_is_written_beside_the_live_index_and_switched_in_at_once(post
     assert postgres.query("SELECT state, embedding_model, dimension FROM {schema}.indexes") == [
         ("live", "new-model", 32)
     ]
-    assert postgres.tables() == {"indexes", "runs", "question_log", "passages_2", "pages_2"}
+    assert postgres.tables() == {
+        "indexes",
+        "runs",
+        "question_log",
+        "model_calls",
+        "passages_2",
+        "pages_2",
+    }
     # A later refresh, configured for the new embedder, writes the index now live.
     refresh = postgres.writer(new_settings)
     _replace(refresh, URL, ["newer chunk"], content_hash="h3", using=new_embedder)
@@ -223,7 +229,14 @@ def test_a_rebuild_can_be_discarded_and_the_live_index_stays(postgres):
 
     assert _texts(reader) == {"old chunk"}
     assert postgres.query("SELECT state FROM {schema}.indexes") == [("live",)]
-    assert postgres.tables() == {"indexes", "runs", "question_log", "passages_1", "pages_1"}
+    assert postgres.tables() == {
+        "indexes",
+        "runs",
+        "question_log",
+        "model_calls",
+        "passages_1",
+        "pages_1",
+    }
 
 
 def test_only_a_rebuild_writer_can_switch_or_discard(postgres):
@@ -277,23 +290,3 @@ def test_a_skipped_run_can_still_be_recorded(postgres):
     )
     assert [run["status"] for run in first.recent_runs()] == ["skipped"]
     first.end_run()
-
-
-# -- the question log ----------------------------------------------------------
-
-
-def test_questions_older_than_the_retention_are_deleted(postgres):
-    postgres.writer()  # the Index Builder creates the schema
-    log = postgres.question_log()
-    now = datetime.now(UTC)
-    log.add("asked 91 days ago", asked_at=now - timedelta(days=91))
-    log.add("asked 89 days ago", asked_at=now - timedelta(days=89))
-    log.add("asked just now")
-
-    assert log.delete_older_than(90) == 1
-    assert log.count() == 2
-    assert postgres.query("SELECT question FROM {schema}.question_log ORDER BY asked_at") == [
-        ("asked 89 days ago",),
-        ("asked just now",),
-    ]
-    assert log.delete_older_than(90) == 0

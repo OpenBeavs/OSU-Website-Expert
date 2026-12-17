@@ -58,32 +58,29 @@ def built_index(store, tmp_path):
 
 @pytest.fixture
 def answering_engine(built_index):
-    """The answering engine's search tool, reading the index the builder wrote."""
-    from owe_answering_engine import search
+    """The Answering Engine's Retrieve step, reading the index the builder wrote."""
+    from owe_answering_engine.search import retrieve
 
-    search.configure(
-        embedder=FakeEmbedder(), reader=FirestoreIndexReader(SETTINGS, client=built_index)
+    reader = FirestoreIndexReader(SETTINGS, client=built_index)
+    return lambda question, top_k=5: retrieve(
+        question, embedder=FakeEmbedder(), reader=reader, top_k=top_k
     )
-    yield search.search_osu_knowledge
-    search.configure(embedder=None, reader=None)
 
 
 def test_a_question_only_the_fixture_page_answers(answering_engine, built_index):
     writes_before = built_index.writes
 
-    result = answering_engine("What time does the Beaver Bytes Cafe open?", top_k=1)
+    (hit,) = answering_engine("What time does the Beaver Bytes Cafe open?", top_k=1)
 
-    assert result["status"] == "success"
-    hit = result["results"][0]
-    assert hit["url"] == DINING
-    assert hit["title"] == "Dining Hours | University Housing and Dining"
-    assert "opens at 7:15" in hit["text"]
+    assert hit.url == DINING
+    assert hit.title == "Dining Hours | University Housing and Dining"
+    assert "opens at 7:15" in hit.text
     assert built_index.writes == writes_before
 
 
 def test_a_different_question_finds_the_other_page(answering_engine):
-    result = answering_engine("Where is the public land grant research university?", top_k=1)
-    assert result["results"][0]["url"] == HOME
+    (hit,) = answering_engine("Where is the public land grant research university?", top_k=1)
+    assert hit.url == HOME
 
 
 def test_an_updated_page_is_what_the_engine_answers_from_next(answering_engine, built_index):
@@ -99,24 +96,51 @@ def test_an_updated_page_is_what_the_engine_answers_from_next(answering_engine, 
         chunker=word_chunker(30),
     )
 
-    texts = [r["text"] for r in answering_engine("Beaver Bytes Cafe opens", top_k=5)["results"]]
+    texts = [hit.text for hit in answering_engine("Beaver Bytes Cafe opens", top_k=5)]
     assert any("6:30" in t for t in texts)
     assert not any("7:15" in t for t in texts)  # the old chunks are gone
+
+
+def test_the_whole_sequence_answers_from_the_index_the_builder_wrote(built_index):
+    """Index Builder, then Answering Engine, sharing only the store."""
+    from decimal import Decimal
+
+    from owe_answering_engine.pricing import Prices
+    from owe_answering_engine.testing import ScriptedModel
+    from owe_answering_engine.workflow import SCORE_INSTRUCTIONS, Answerer
+    from owe_index.testing import MemoryUsageLog
+
+    model = ScriptedModel(
+        lambda request: "2" if request.system == SCORE_INSTRUCTIONS else "It opens at 7:15."
+    )
+    usage = MemoryUsageLog()
+    answerer = Answerer(
+        embedder=FakeEmbedder(),
+        reader=FirestoreIndexReader(SETTINGS, client=built_index),
+        model=model,
+        usage=usage,
+        prices=Prices(Decimal("0.40"), Decimal("0.10"), Decimal("1.60")),
+        daily_budget_usd=250.0,
+    )
+
+    answer = answerer.answer("What time does the Beaver Bytes Cafe open?")
+
+    assert answer.text.startswith("It opens at 7:15.\n\nSources:\n- ")
+    assert DINING in answer.sources
+    # The Model was given the passage the Index Builder wrote, as material.
+    assert all("opens at 7:15" in request.user for request in model.requests)
+    assert [q.outcome for q in usage.questions] == ["answered"]
 
 
 def test_an_index_built_at_another_vector_size_cannot_be_searched_silently(store):
     """If the two sides ever disagreed on the vector size, the search must fail
     loudly instead of returning unrelated passages."""
-    from owe_answering_engine import search
+    from owe_answering_engine.search import retrieve
 
     # Simulate a builder that embedded at a different size by writing directly.
     store.collection("osu-knowledge").document("x#0").set(
         {"url": HOME, "title": "t", "text": "t", "embedding": [0.1] * 3072}
     )
-    search.configure(embedder=FakeEmbedder(), reader=FirestoreIndexReader(SETTINGS, client=store))
-    try:
-        result = search.search_osu_knowledge("anything")
-    finally:
-        search.configure(embedder=None, reader=None)
-
-    assert result["status"] == "error"
+    reader = FirestoreIndexReader(SETTINGS, client=store)
+    with pytest.raises(Exception):  # noqa: B017 - any loud failure will do
+        retrieve("anything", embedder=FakeEmbedder(), reader=reader)

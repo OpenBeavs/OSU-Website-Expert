@@ -2,7 +2,7 @@
 
 The OWE is an OpenBeavs expert agent. It answers questions about Oregon State University from the public pages of oregonstate.edu. The OpenBeavs Chat System reaches it over A2A after the Agent Registry names it.
 
-The OWE has two parts that run separately and one index between them. The **index builder** runs on a schedule: it scrapes the site and integrates the pages into the index. The **answering engine** runs whenever the Chat System calls: it searches the index and answers.
+The OWE has two parts that run separately and one index between them. The **index builder** runs on a schedule: it scrapes the site and integrates the pages into the index. The **answering engine** runs whenever the Chat System calls: it searches the index, scores how well the passages cover the question, answers with its sources, and logs what the answer cost.
 
 ```
 index/                 the OWE's knowledge index: the contract both parts share
@@ -19,7 +19,7 @@ OpenBeavs Department Knowledge (ODK), a different expert, was removed from this 
 
 1. **The embedding model, vector size, document fields, and store calls are defined once, in `index/`.** Both parts import them. A question embedded with a different model than the pages were matches the wrong passages with no error.
 2. **Each part is its own package** with its own `pyproject.toml` and `Dockerfile`. Neither imports the other, and the answering engine's image carries none of the scraper's dependencies.
-3. **Only the index builder writes the index.** The answering engine uses a reader that can only search.
+3. **Only the index builder writes the index.** The answering engine uses a reader that can only search, and writes only the usage log.
 4. **The answering engine serves A2A from one entry point**, locally and deployed, with one agent card.
 5. **Build each image from the repository root**, because both copy `index/` and the lock file: `docker build -f answering-engine/Dockerfile .`
 
@@ -38,8 +38,8 @@ To run against real services, copy `.env.example` to `.env`, fill it in, and pas
 ## Run
 
 ```bash
-# Answering engine: the same command the container runs
-uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
+# Answering engine: the container's command, with a configuration file (answering-engine/README.md)
+OWE_CONFIG=deployments/development.toml uv run --env-file .env owe-answering-engine --port 8080
 #   card: http://127.0.0.1:8080/a2a/osu_website_expert/.well-known/agent-card.json
 #   RPC:  http://127.0.0.1:8080/a2a/osu_website_expert
 
@@ -82,7 +82,7 @@ A seed-only or limited run keeps the job alive but never makes the knowledge fre
 
 ## Dependencies
 
-All three packages resolve from one lock file, `uv.lock`. The workspace is pinned to the library versions the live answering service was built with on 2026-04-24 (`exclude-newer` in `pyproject.toml`; `google-adk` 1.31.1, which serves A2A protocol 0.3.0). To upgrade, move that date forward, run `uv lock --upgrade`, and run the tests: `answering-engine/tests/test_a2a_contract.py` fails if the agent card or the request format changes.
+All three packages resolve from one lock file, `uv.lock`. The workspace is pinned to the library versions the live answering service was built with on 2026-04-24 (`exclude-newer` in `pyproject.toml`; `a2a-sdk` 0.3.26, which serves A2A protocol 0.3.0). To upgrade, move that date forward, run `uv lock --upgrade`, and run the tests: `answering-engine/tests/test_a2a_contract.py` fails if the agent card or the request format changes.
 
 ## Where things run
 

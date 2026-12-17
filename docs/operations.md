@@ -6,6 +6,8 @@ Facts below were read from Google Cloud and GitHub on 2026-11-30 with read-only 
 
 ## What runs where
 
+The live answering service described here is the earlier ADK engine on Firestore. The engine now in this repository runs its own A2A server and needs the PostgreSQL store, so it cannot be deployed over this service, and `deploy.py` stops if asked to. Step 4 of the release checklist below applies to the ADK engine as of #7 and earlier; the new engine's deployment is written with the Azure work.
+
 All Google Cloud resources are in one project: `osu-genesis-hub` (number `716080272371`, display name "OpenBeavs").
 
 | Thing | What it is | Value |
