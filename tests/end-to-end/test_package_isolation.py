@@ -72,10 +72,11 @@ def test_neither_subsystem_names_a_store_or_an_embedder():
         assert "owe_index.embedders" not in source, f"{name} names an embedder"
 
 
-def test_only_the_index_talks_to_firestore_and_the_embedding_service():
+def test_only_the_index_talks_to_the_store_and_the_embedding_service():
     for name in ("owe_index_builder", "owe_answering_engine"):
         source = "\n".join(p.read_text(encoding="utf-8") for p in PACKAGES[name].rglob("*.py"))
         assert "google.cloud" not in source, f"{name} imports Firestore directly"
+        assert "psycopg" not in source, f"{name} talks to PostgreSQL directly"
         assert "from google import genai" not in source, f"{name} calls the embedding API directly"
         assert "embed_content" not in source
 

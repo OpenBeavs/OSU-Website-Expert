@@ -11,6 +11,9 @@ and then ``embedder()``, ``reader()``, or ``writer()``. Neither names a
 database or a model, so adding a store or an embedder changes this file and
 ``stores/`` or ``embedders/``, and nothing in either subsystem.
 
+The PostgreSQL store's connection string carries a password, so the file
+names the environment variable that holds it (``OWE_DATABASE_URL`` by default).
+
 With ``OWE_CONFIG`` unset, the deployment is the one that runs today:
 Firestore and Google GenAI, located by ``GCP_PROJECT_ID``, ``GOOGLE_API_KEY``,
 and ``FIRESTORE_COLLECTION``. ``etl.yml`` and the live service run that way
@@ -22,7 +25,7 @@ from __future__ import annotations
 import os
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,12 @@ from owe_index.stores.firestore import (
     FirestoreIndexReader,
     FirestoreIndexWriter,
     FirestoreSettings,
+)
+from owe_index.stores.postgres import (
+    DEFAULT_SCHEMA,
+    PostgresIndexReader,
+    PostgresIndexWriter,
+    PostgresSettings,
 )
 
 CONFIG_ENV = "OWE_CONFIG"
@@ -59,6 +68,10 @@ class StoreConfig:
     # Empty means "<collection>-pages" and "<collection>-runs".
     pages_collection: str = ""
     runs_collection: str = ""
+    # PostgreSQL: the environment variable that carries the connection string,
+    # and the schema that holds the OWE's tables.
+    url_env: str = "OWE_DATABASE_URL"
+    schema: str = DEFAULT_SCHEMA
 
 
 @dataclass(frozen=True)
@@ -141,6 +154,12 @@ class DeploymentConfig:
     # The file this was read from; None when no file was given.
     source: Path | None = None
 
+    def as_record(self) -> dict[str, Any]:
+        """The settings in the form a run record keeps, naming the file they came from."""
+        record = asdict(self)
+        record["source"] = str(self.source) if self.source else ""
+        return record
+
 
 # ── What the file may choose from ────────────────────────────────────────────
 # Adding a store or an embedder adds its module and one entry here.
@@ -158,7 +177,7 @@ def _genai_embedder(embedding: EmbeddingConfig, api_key: str) -> Embedder:
 EMBEDDERS: dict[str, Callable[[EmbeddingConfig, str], Embedder]] = {
     "google-genai": _genai_embedder,
 }
-STORES = ("firestore",)
+STORES = ("firestore", "postgres")
 
 # Settings that must be at least this large.
 _MINIMUMS = {
@@ -259,7 +278,7 @@ def load_config(
 class IndexSettings:
     """Where the index lives, and the key used to embed."""
 
-    store: FirestoreSettings
+    store: FirestoreSettings | PostgresSettings
     api_key: str = ""
     config: DeploymentConfig = field(default_factory=DeploymentConfig)
 
@@ -284,33 +303,61 @@ class IndexSettings:
                 chosen.runs_collection,
             )
 
+        postgres = chosen.kind == "postgres"
         project_id = chosen.project or (env.get("GCP_PROJECT_ID") or "").strip()
+        url = (env.get(chosen.url_env) or "").strip()
         key_name = config.embedding.api_key_env
         api_key = (env.get(key_name) or "").strip()
 
         missing = []
-        if not project_id:
+        if postgres and not url:
+            missing.append(chosen.url_env)
+        if not postgres and not project_id:
             missing.append("GCP_PROJECT_ID")
         if require_api_key and not api_key:
             missing.append(key_name)
         if missing:
             raise ConfigError("Missing required environment variable(s): " + ", ".join(missing))
 
-        store = FirestoreSettings(
-            project_id=project_id,
-            # The store holds vectors of the size the configured embedder makes.
-            dimension=EMBEDDERS[config.embedding.provider](config.embedding, "").dimension,
-            collection=collection,
-            pages_collection=pages or f"{collection}-pages",
-            runs_collection=runs or f"{collection}-runs",
-        )
+        # The store holds vectors of the size the configured embedder makes.
+        embedder = EMBEDDERS[config.embedding.provider](config.embedding, "")
+        store: FirestoreSettings | PostgresSettings
+        if postgres:
+            try:
+                store = PostgresSettings(
+                    url=url,
+                    dimension=embedder.dimension,
+                    embedding_model=embedder.model,
+                    schema=chosen.schema,
+                )
+            except ValueError as exc:
+                raise ConfigError(f"{config.source}: [store] {exc}") from exc
+        else:
+            store = FirestoreSettings(
+                project_id=project_id,
+                dimension=embedder.dimension,
+                collection=collection,
+                pages_collection=pages or f"{collection}-pages",
+                runs_collection=runs or f"{collection}-runs",
+            )
         return cls(store=store, api_key=api_key, config=config)
+
+    @property
+    def index_name(self) -> str:
+        """The Firestore collection or PostgreSQL schema that holds the index."""
+        if isinstance(self.store, PostgresSettings):
+            return self.store.schema
+        return self.store.collection
 
     def embedder(self) -> Embedder:
         return EMBEDDERS[self.config.embedding.provider](self.config.embedding, self.api_key)
 
     def reader(self) -> IndexReader:
+        if isinstance(self.store, PostgresSettings):
+            return PostgresIndexReader(self.store)
         return FirestoreIndexReader(self.store)
 
     def writer(self) -> IndexWriter:
+        if isinstance(self.store, PostgresSettings):
+            return PostgresIndexWriter(self.store)
         return FirestoreIndexWriter(self.store)

@@ -24,6 +24,10 @@ limited  the crawler's output from a reduced crawl: a trial at lower limits,
 seeds    the seed list only
 
 Only a full run counts as refreshing the index's knowledge.
+
+A run that finds another run writing the index does nothing and is recorded
+as ``skipped``. It exits 0: the run in progress is doing the work, and a
+freshness check passes over skipped runs.
 """
 
 from __future__ import annotations
@@ -39,6 +43,8 @@ EXIT_PARTIAL = 2
 SCOPE_FULL = "full"
 SCOPE_LIMITED = "limited"
 SCOPE_SEEDS = "seeds"
+
+STATUS_SKIPPED = "skipped"
 
 DEFAULT_MAX_FAILURE_RATE = 0.10
 MAX_FAILURES_LISTED = 50
@@ -64,6 +70,9 @@ class RunSummary:
     finished_at: str = ""
     index_fingerprint: str = ""
     collection: str = ""
+    # The configuration file's settings this run ran under; empty with no file.
+    settings: dict[str, Any] = field(default_factory=dict)
+    skipped: str = ""  # why the run did nothing, e.g. "a run is in progress"
 
     pages_total: int = 0  # pages offered to integration, including ones that failed to load
     updated: int = 0
@@ -133,6 +142,8 @@ class RunSummary:
         return found
 
     def exit_code(self, max_failure_rate: float = DEFAULT_MAX_FAILURE_RATE) -> int:
+        if self.skipped:
+            return EXIT_OK
         if self.fatal_error or self.pages_total == 0 or self.succeeded == 0:
             return EXIT_FAILED
         if self.failure_rate > max_failure_rate:
@@ -140,6 +151,8 @@ class RunSummary:
         return EXIT_PARTIAL if self.problems() else EXIT_OK
 
     def status(self, max_failure_rate: float = DEFAULT_MAX_FAILURE_RATE) -> str:
+        if self.skipped:
+            return STATUS_SKIPPED
         return {EXIT_OK: "ok", EXIT_PARTIAL: "partial", EXIT_FAILED: "failed"}[
             self.exit_code(max_failure_rate)
         ]
@@ -157,6 +170,8 @@ class RunSummary:
         return data
 
     def _rows(self, max_failure_rate: float) -> list[tuple[str, str]]:
+        if self.skipped:
+            return [("Skipped", self.skipped)]
         rows = [
             ("Source", f"{self.source} (scope: {self.scope or 'unknown'})"),
             ("Pages offered", str(self.pages_total)),
@@ -208,7 +223,12 @@ class RunSummary:
 
     def to_markdown(self, max_failure_rate: float = DEFAULT_MAX_FAILURE_RATE) -> str:
         status = self.status(max_failure_rate)
-        badge = {"ok": "✅ ok", "partial": "⚠️ partial", "failed": "❌ failed"}[status]
+        badge = {
+            "ok": "✅ ok",
+            "partial": "⚠️ partial",
+            "failed": "❌ failed",
+            "skipped": "⏭️ skipped",
+        }[status]
         rows = [("Status", badge + (" (dry run)" if self.dry_run else ""))]
         rows += self._rows(max_failure_rate)
         out = ["## Index builder run", "", "| | |", "|---|---|"]

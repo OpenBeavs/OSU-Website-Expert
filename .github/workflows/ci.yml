@@ -1,7 +1,8 @@
 name: CI
 
 # Tests, lint, and image builds. Uses no secrets and touches no live resource:
-# the tests run against an in-memory store and a scripted model.
+# the tests run against an in-memory Firestore, a PostgreSQL container that
+# lives only for the job, and a scripted model.
 
 on:
   pull_request:
@@ -16,6 +17,20 @@ jobs:
   test:
     name: Lint and test
     runs-on: ubuntu-latest
+    # PostgreSQL with pgvector, for the PostgreSQL store's tests. It holds
+    # nothing but what the tests write, and is discarded with the job.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -36,7 +51,12 @@ jobs:
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .
 
+      # OWE_REQUIRE_POSTGRES_TESTS makes a PostgreSQL test that would be
+      # skipped fail instead, so the store cannot go untested here.
       - name: Test
+        env:
+          OWE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          OWE_REQUIRE_POSTGRES_TESTS: "1"
         run: uv run --no-sync pytest
 
   images:

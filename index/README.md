@@ -3,9 +3,9 @@
 The OWE's knowledge index: chunks of oregonstate.edu pages with their embeddings, each page's content hash, and a record of each index-builder run.
 
 - **Defines:** the contract both subsystems share, at the top of `owe_index/`: `IndexReader` and `IndexWriter` (`store.py`), `SearchHit` and `PageState` (`schema.py`), `Embedder` (`embedding.py`), and the deployment's configuration (`config.py`): `load_config()` reads the configuration file and `IndexSettings` opens the store and embedder it names.
-- **Implements:** the store in `owe_index/stores/` (Firestore: the document fields, the document IDs, and the calls that write, delete, and search) and the embedder in `owe_index/embedders/` (Google GenAI: `gemini-embedding-001`, 768 dimensions, written only in `embedders/genai.py`).
+- **Implements:** the stores in `owe_index/stores/` (Firestore: the document fields, the document IDs, and the calls that write, delete, and search; PostgreSQL with pgvector: see below) and the embedder in `owe_index/embedders/` (Google GenAI: `gemini-embedding-001`, 768 dimensions, written only in `embedders/genai.py`).
 - **Used by:** `index-builder/`, which writes through `IndexWriter`, and `answering-engine/`, which reads through `IndexReader`. The reader can only search.
-- **Store:** Firestore. A change of store is a new module in `owe_index/stores/` implementing the two interfaces in `owe_index/store.py`, chosen in `owe_index/config.py`; neither subsystem changes.
+- **Store:** Firestore on the live deployment, until the cutover; PostgreSQL where the configuration file says `kind = "postgres"`. A store is a module in `owe_index/stores/` implementing the two interfaces in `owe_index/store.py`, chosen in `owe_index/config.py`; neither subsystem changes.
 - **Configuration:** one TOML file per deployment, named by `OWE_CONFIG` (see below). With `OWE_CONFIG` unset: `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION` (default `osu-knowledge`), and optionally `FIRESTORE_PAGES_COLLECTION` and `FIRESTORE_RUNS_COLLECTION`.
 
 ## The configuration file
@@ -14,12 +14,12 @@ Each deployment has one configuration file. [`deployments/example.toml`](../depl
 
 | Section | Names | In effect today |
 |---|---|---|
-| `[store]` | the store (`firestore`), its project and collections | Yes |
+| `[store]` | the store (`firestore` or `postgres`); Firestore's project and collections; PostgreSQL's schema and the environment variable that carries its connection string | Yes |
 | `[embedding]` | the provider (`google-genai`), model, vector size, and the environment variable that carries the key | Yes |
 | `[answering]` | the provider and Model that writes the reply | Yes, for Google's models; another provider waits on the Answering Engine's own server (#8) |
 | `[page_selection]` | depth limit, page cap, short-page threshold, how sitemaps are used, weekly crawls before a page leaves | `page_cap` only; the rest with the Index Builder's rules (#9) |
 | `[retrieval]` | one switch per step of the retrieval order | Read and checked; no step is built yet |
-| `[question_log]` | days a question is kept | Read and checked; the question log arrives with the PostgreSQL store (#7) |
+| `[question_log]` | days a question is kept | Read and checked; the PostgreSQL store can delete by it, and the usage command that does so comes with #9 |
 
 The file holds no secret. It names the environment variable that carries each key, and when `[store] project` is empty the project comes from `GCP_PROJECT_ID`.
 
@@ -39,6 +39,27 @@ The chunk collection's shape and IDs are unchanged from before the restructure, 
 
 A page is skipped when its stored `content_hash` and `index_fingerprint` both match. The fingerprint names the embedding model, vector size, and chunking settings, so changing any of them re-indexes every page on the next run.
 
+## The PostgreSQL store
+
+`[store] kind = "postgres"` chooses PostgreSQL with the pgvector extension. The connection string is read from the environment variable the file names (`url_env`, by default `OWE_DATABASE_URL`), because it carries a password. Everything sits in one schema (`schema`, by default `owe`), which the Index Builder creates on its first run. The Answering Engine creates nothing and needs only to read.
+
+| Table | One row per | Holds |
+|---|---|---|
+| `indexes` | index | `state` (`live`, or `building` during a rebuild), `embedding_model`, `dimension` |
+| `passages_<n>` | passage of index n; key `(url, chunk_index)` | `title`, `text`, `last_crawled`, `embedding` |
+| `pages_<n>` | page of index n | `content_hash`, `index_fingerprint`, `chunk_count`, `last_indexed` |
+| `runs` | Index Builder run | `finished_at`, and the run summary as JSON, with the configuration settings the run ran under |
+| `question_log` | question asked | `asked_at`, `question`; rows older than the configured retention are deleted |
+
+What it does that Firestore does not (Design Brief, "Running at the same time"):
+
+- **A page is replaced in one transaction.** A question asked during a refresh sees each page's old passages or its new ones, never a mixture, and never waits.
+- **A rebuild writes a second index beside the live one.** `PostgresIndexWriter(settings, rebuild=True)` writes an index in state `building`, resuming one already under way. `switch_to_rebuilt()` makes it live and drops the old one in one transaction; it refuses an index with no pages. `discard_rebuild()` drops the index being built. No command calls these yet: which command starts a rebuild, and what must pass before the switch, are not yet designed.
+- **Two runs never write at once.** `begin_run()` takes a PostgreSQL advisory lock for the schema, and a second run is told the index is claimed. The lock belongs to the run's connection, so the server releases it if the run dies.
+- **An index knows its embedder.** The reader and the writer refuse an index built with another embedding model or vector size (`IndexMismatchError`), where Firestore would return wrong passages with no error.
+
+The vector index is HNSW with cosine distance, for vectors of up to 2,000 dimensions; a larger index is searched exactly. With pgvector 0.8 or later a search keeps scanning until it has `top_k` passages; with an earlier version a search just after many pages were replaced can return fewer, until PostgreSQL vacuums the table.
+
 ## Changing the embedding model or size
 
 Rebuild the whole index before the answering engine uses the new value. The Firestore vector index is fixed at 768 dimensions; a different size needs a new vector index as well. `tests/test_contract.py` pins the default values so the change is deliberate. A configuration file that names another model or size changes the index fingerprint, so the next run re-indexes every page.
@@ -46,3 +67,12 @@ Rebuild the whole index before the answering engine uses the new value. The Fire
 ## Testing
 
 `owe_index/testing.py` provides `FakeEmbedder`, and `owe_index/stores/firestore_fake.py` provides `FakeFirestoreClient`. Tests in all three packages run the real store classes against them, offline.
+
+`tests/test_store_contract.py` states what every store must do and runs against both. Its PostgreSQL half, and `tests/test_postgres_store.py`, need a PostgreSQL server with pgvector:
+
+```bash
+docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
+OWE_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres uv run pytest index/tests
+```
+
+Without `OWE_TEST_DATABASE_URL` they are skipped. Each test works in a schema of its own and drops it. CI starts the container and treats a skipped PostgreSQL test as a failure.

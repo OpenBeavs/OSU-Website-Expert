@@ -20,6 +20,7 @@ import os
 import sys
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from owe_index_builder.integrate.summary import (
     SCOPE_FULL,
     SCOPE_LIMITED,
     SCOPE_SEEDS,
+    STATUS_SKIPPED,
     RunSummary,
 )
 
@@ -69,6 +71,58 @@ def _publish(summary: RunSummary, args: argparse.Namespace) -> None:
     if step_summary:
         with open(step_summary, "a", encoding="utf-8") as handle:
             handle.write(summary.to_markdown(rate))
+
+
+@dataclass
+class _Index:
+    """The opened index a run writes: its settings, embedder, and store."""
+
+    settings: IndexSettings
+    embedder: Embedder
+    writer: IndexWriter
+
+
+def _open_index() -> _Index:
+    settings = IndexSettings.from_env()
+    index = _Index(settings, _open_embedder(settings), _open_store(settings))
+    log.info("Index: %s", settings.store)
+    return index
+
+
+def _run_id(summary: RunSummary) -> str:
+    return summary.started_at.replace(":", "").replace("+", "Z")[:17] + uuid.uuid4().hex[:6]
+
+
+def _record(summary: RunSummary, index: _Index, args: argparse.Namespace) -> None:
+    """Record the run in the index, so freshness can be checked there.
+
+    A run that cannot be recorded is never a clean success, and a failed run
+    stays failed: the summary alone decides the exit code, so what is printed
+    and what is returned cannot disagree.
+    """
+    summary.collection = index.settings.index_name
+    if index.settings.config.source is not None:
+        summary.settings = index.settings.config.as_record()
+    try:
+        index.writer.record_run(_run_id(summary), summary.to_dict(args.max_failure_rate))
+    except Exception as exc:  # noqa: BLE001
+        log.error("Could not record the run in the index: %s", exc)
+        summary.record_error = str(exc)[:300]
+
+
+def _claim(index: _Index, source: str, args: argparse.Namespace) -> int | None:
+    """Claim the index for this run. Returns an exit code when the run must stop."""
+    try:
+        claimed = index.writer.begin_run()
+    except Exception as exc:  # noqa: BLE001 - e.g. the store is unreachable
+        return _failed(source, False, f"Run aborted: {exc}", args)
+    if claimed:
+        return None
+    summary = RunSummary(source=source, skipped="a run is in progress").finish()
+    log.warning("Skipped: another Index Builder run is writing the index.")
+    _record(summary, index, args)
+    _publish(summary, args)
+    return summary.exit_code(args.max_failure_rate)
 
 
 def _failed(source: str, dry_run: bool, message: str, args: argparse.Namespace) -> int:
@@ -108,7 +162,8 @@ def cmd_crawl(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_integrate(args: argparse.Namespace) -> int:
+def cmd_integrate(args: argparse.Namespace, index: _Index | None = None) -> int:
+    """Integrate pages. ``index`` is given by ``run``, which claimed it before crawling."""
     source, dry_run = args.source, args.dry_run
 
     # 1. Load the pages. A dry run of the seed list does not fetch them.
@@ -128,17 +183,31 @@ def cmd_integrate(args: argparse.Namespace) -> int:
     except sources.SourceError as exc:
         return _failed(source, dry_run, str(exc), args)
 
-    # 2. Open the embedder and the store, unless this is a dry run.
-    embedder = writer = None
-    settings: IndexSettings | None = None
-    if not dry_run:
-        try:
-            settings = IndexSettings.from_env()
-            embedder = _open_embedder(settings)
-            writer = _open_store(settings)
-        except ConfigError as exc:
-            return _failed(source, dry_run, str(exc), args)
-        log.info("Index: %s", settings.store)
+    # 2. Open the embedder and the store and claim the index, unless this is
+    #    a dry run or ``run`` has done so already.
+    if dry_run or index is not None:
+        return _integrate_loaded(args, loaded, index)
+    try:
+        index = _open_index()
+    except ConfigError as exc:
+        return _failed(source, dry_run, str(exc), args)
+    except Exception as exc:  # noqa: BLE001 - e.g. the store is unreachable
+        return _failed(source, dry_run, f"Run aborted: {exc}", args)
+    stopped = _claim(index, source, args)
+    if stopped is not None:
+        return stopped
+    try:
+        return _integrate_loaded(args, loaded, index)
+    finally:
+        index.writer.end_run()
+
+
+def _integrate_loaded(
+    args: argparse.Namespace, loaded: sources.LoadedPages, index: _Index | None
+) -> int:
+    source, dry_run = args.source, args.dry_run
+    embedder = index.embedder if index else None
+    writer = index.writer if index else None
 
     # 3. Integrate. Pages the crawl lost count against the run, and only a
     #    crawl at full limits can make this a full refresh.
@@ -168,20 +237,10 @@ def cmd_integrate(args: argparse.Namespace) -> int:
         return _failed(source, dry_run, f"Run aborted: {exc}", args)
 
     summary.crawl = loaded.crawl_summary
-    if settings is not None:
-        summary.collection = settings.store.collection
 
-    # 4. Record the run in the index, so freshness can be checked there. A run
-    #    that cannot be recorded is never a clean success, and a failed run
-    #    stays failed: the summary alone decides the exit code, so what is
-    #    printed and what is returned cannot disagree.
-    if writer is not None:
-        run_id = summary.started_at.replace(":", "").replace("+", "Z")[:17] + uuid.uuid4().hex[:6]
-        try:
-            writer.record_run(run_id, summary.to_dict(args.max_failure_rate))
-        except Exception as exc:  # noqa: BLE001
-            log.error("Could not record the run in the index: %s", exc)
-            summary.record_error = str(exc)[:300]
+    # 4. Record the run in the index.
+    if index is not None:
+        _record(summary, index, args)
 
     _publish(summary, args)
     return summary.exit_code(args.max_failure_rate)
@@ -194,19 +253,36 @@ def cmd_run(args: argparse.Namespace) -> int:
         _apply_page_selection(crawler)
     except ConfigError as exc:
         return _failed("crawl", args.dry_run, str(exc), args)
-    controller = crawler.CrawlController()
-    discovered = crawler.crawl(controller=controller)
-    if controller.stop_requested.is_set() and not controller.embed_requested.is_set():
-        log.info("Crawl stopped by operator; skipping integration.")
-        return EXIT_OK
-    if not discovered:
-        log.error("The crawl captured no pages; nothing to integrate.")
-        return EXIT_FAILED
-    args.source = "crawl"
-    args.crawl_output = str(crawler.DISCOVERED_URLS_FILE)
-    # A crawl the operator cut short with "embed" did not cover the site. The
-    # crawler has recorded that in its output, which is what decides the scope.
-    return cmd_integrate(args)
+    # Claim the index before the crawl, so a run that would be skipped
+    # requests no pages. A dry run writes nothing and claims nothing.
+    index: _Index | None = None
+    if not args.dry_run:
+        try:
+            index = _open_index()
+        except ConfigError as exc:
+            return _failed("crawl", args.dry_run, str(exc), args)
+        except Exception as exc:  # noqa: BLE001 - e.g. the store is unreachable
+            return _failed("crawl", args.dry_run, f"Run aborted: {exc}", args)
+        stopped = _claim(index, "crawl", args)
+        if stopped is not None:
+            return stopped
+    try:
+        controller = crawler.CrawlController()
+        discovered = crawler.crawl(controller=controller)
+        if controller.stop_requested.is_set() and not controller.embed_requested.is_set():
+            log.info("Crawl stopped by operator; skipping integration.")
+            return EXIT_OK
+        if not discovered:
+            log.error("The crawl captured no pages; nothing to integrate.")
+            return EXIT_FAILED
+        args.source = "crawl"
+        args.crawl_output = str(crawler.DISCOVERED_URLS_FILE)
+        # A crawl the operator cut short with "embed" did not cover the site. The
+        # crawler has recorded that in its output, which is what decides the scope.
+        return cmd_integrate(args, index)
+    finally:
+        if index is not None:
+            index.writer.end_run()
 
 
 def _age_hours(run: dict) -> float:
@@ -233,7 +309,12 @@ def cmd_freshness(args: argparse.Namespace) -> int:
     """
     try:
         writer = _open_store(IndexSettings.from_env(require_api_key=False))
-        runs = [r for r in writer.recent_runs() if r.get("finished_at")]
+        # A skipped run did nothing, so it says nothing about the job or the index.
+        runs = [
+            r
+            for r in writer.recent_runs()
+            if r.get("finished_at") and r.get("status") != STATUS_SKIPPED
+        ]
     except Exception as exc:  # noqa: BLE001 - an unreadable store is itself an alarm
         print(f"STALE: could not read run records: {exc}")
         return EXIT_FAILED

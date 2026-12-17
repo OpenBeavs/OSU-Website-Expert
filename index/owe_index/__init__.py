@@ -11,13 +11,14 @@ opens them; their implementations live in ``stores/`` and
 from owe_index.config import ConfigError, DeploymentConfig, IndexSettings, load_config
 from owe_index.embedding import Embedder, EmbeddingError, check_vectors
 from owe_index.schema import PageState, SearchHit
-from owe_index.store import IndexReader, IndexWriter, ReplaceResult
+from owe_index.store import IndexMismatchError, IndexReader, IndexWriter, ReplaceResult
 
 __all__ = [
     "ConfigError",
     "DeploymentConfig",
     "Embedder",
     "EmbeddingError",
+    "IndexMismatchError",
     "IndexReader",
     "IndexSettings",
     "IndexWriter",

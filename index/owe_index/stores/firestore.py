@@ -270,3 +270,10 @@ class FirestoreIndexWriter:
         """The most recently finished runs' summaries, newest first."""
         query = self._runs.order_by("finished_at", direction="DESCENDING").limit(limit)
         return [doc.to_dict() or {} for doc in query.stream()]
+
+    def begin_run(self) -> bool:
+        """Always claimed: Firestore has no lock, and ``etl.yml`` runs one job at a time."""
+        return True
+
+    def end_run(self) -> None:
+        return None
