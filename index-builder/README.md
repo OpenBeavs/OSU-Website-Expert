@@ -22,6 +22,12 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 
 `integrate` and `run` take `--dry-run`, `--max-failure-rate`, `--summary-json`, `--workers`, `--skip-thin`, and `--limited`. Exit codes are 0 ok, 1 failed, 2 partial; see the root README.
 
+`integrate` validates the configuration file named by `OWE_CONFIG` before loading
+pages or fetching seed URLs, including during a dry run. A missing or invalid
+configuration file exits 1 and reports the error in the run summary. Dry runs
+need no credentials and open no store or embedding client; they validate the
+file, not access to the configured services.
+
 ## What changed from `etl_pipeline.py`
 
 - **CI now integrates what it crawled.** The old workflow ran the pipeline without its `--crawl` flag, so it read the one-line seed file and ignored the crawl output. Every scheduled run since 2026-03-06 refreshed only the home page.
