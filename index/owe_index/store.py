@@ -1,8 +1,8 @@
 """The two sides of the store.
 
 The answering engine is given an ``IndexReader``, which can only search. The
-index builder is given an ``IndexWriter``. A change of store (Firestore today)
-is a new implementation of these two interfaces and nothing else.
+index builder is given an ``IndexWriter``. A change of store is a new
+implementation of these two interfaces, in ``stores/``, and nothing else.
 """
 
 from __future__ import annotations
@@ -12,6 +12,15 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from owe_index.schema import PageState, SearchHit
+
+
+class IndexMismatchError(RuntimeError):
+    """The index was built with another embedding model or vector size.
+
+    A question embedded with one model cannot be compared with pages embedded
+    with another, so the store refuses to search or write until the index is
+    rebuilt.
+    """
 
 
 @dataclass(frozen=True)
@@ -50,4 +59,15 @@ class IndexWriter(Protocol):
 
     def recent_runs(self, limit: int = 60) -> list[dict[str, Any]]:
         """The most recently finished runs' summaries, newest first."""
+        ...
+
+    def begin_run(self) -> bool:
+        """Claim the index for one Index Builder run.
+
+        False means another run holds it, and this one must write nothing.
+        """
+        ...
+
+    def end_run(self) -> None:
+        """Give the index up, so the next run can claim it."""
         ...

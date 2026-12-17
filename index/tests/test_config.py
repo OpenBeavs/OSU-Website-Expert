@@ -268,3 +268,75 @@ def test_a_missing_key_is_named_by_the_variable_the_file_chose(config_file):
     path = config_file('[embedding]\napi_key_env = "EMBEDDING_KEY"\n')
     with pytest.raises(ConfigError, match="GCP_PROJECT_ID, EMBEDDING_KEY"):
         IndexSettings.from_env({"OWE_CONFIG": str(path)})
+
+
+# -- the PostgreSQL store ------------------------------------------------------
+
+
+def test_a_file_can_choose_the_postgresql_store(config_file):
+    from owe_index.stores.postgres import PostgresIndexReader, PostgresSettings
+
+    path = config_file('[store]\nkind = "postgres"\n')
+    settings = IndexSettings.from_env(
+        {"OWE_CONFIG": str(path), "GOOGLE_API_KEY": "k", "OWE_DATABASE_URL": "postgresql://h/db"}
+    )
+    assert settings.store == PostgresSettings(
+        url="postgresql://h/db",
+        dimension=768,
+        embedding_model="gemini-embedding-001",
+        schema="owe",
+    )
+    assert settings.index_name == "owe"
+    # The reader connects on its first search, so opening it needs no server.
+    assert isinstance(settings.reader(), PostgresIndexReader)
+
+
+def test_the_file_names_the_variable_that_carries_the_connection_string(config_file):
+    path = config_file('[store]\nkind = "postgres"\nurl_env = "READER_URL"\nschema = "trial"\n')
+    env = {"OWE_CONFIG": str(path), "GOOGLE_API_KEY": "k"}
+    with pytest.raises(ConfigError, match="Missing required environment variable.*READER_URL"):
+        IndexSettings.from_env(env)
+
+    settings = IndexSettings.from_env({**env, "READER_URL": "postgresql://reader@h/db"})
+    assert (settings.store.url, settings.store.schema) == ("postgresql://reader@h/db", "trial")
+    # PostgreSQL needs no Google Cloud project.
+    assert "GCP_PROJECT_ID" not in env
+
+
+def test_the_store_is_built_for_the_embedder_the_file_names(config_file):
+    path = config_file(
+        '[store]\nkind = "postgres"\n[embedding]\nmodel = "another-model"\ndimension = 1536\n'
+    )
+    settings = IndexSettings.from_env(
+        {"OWE_CONFIG": str(path), "GOOGLE_API_KEY": "k", "OWE_DATABASE_URL": "postgresql://h/db"}
+    )
+    assert (settings.store.embedding_model, settings.store.dimension) == ("another-model", 1536)
+
+
+def test_a_schema_name_postgresql_would_not_take_plainly_is_refused(config_file):
+    path = config_file('[store]\nkind = "postgres"\nschema = "My Schema"\n')
+    with pytest.raises(ConfigError, match="Schema name"):
+        IndexSettings.from_env(
+            {"OWE_CONFIG": str(path), "GOOGLE_API_KEY": "k", "OWE_DATABASE_URL": "postgresql://h"}
+        )
+
+
+def test_firestore_stays_the_store_when_the_file_names_none(config_file):
+    settings = IndexSettings.from_env({**ENV, "OWE_CONFIG": str(config_file("[embedding]\n"))})
+    assert settings.index_name == "osu-knowledge"
+    assert IndexSettings.from_env(ENV).index_name == "osu-knowledge"
+
+
+def test_a_run_record_can_name_the_settings(config_file):
+    path = config_file("[page_selection]\npage_cap = 200\n")
+    record = load_config(path).as_record()
+    assert record["source"] == str(path)
+    assert record["page_selection"]["page_cap"] == 200
+    assert record["page_selection"]["max_depth"] is None
+    assert record["question_log"] == {"retention_days": 90}
+    assert set(record) == {
+        "store", "embedding", "answering", "page_selection", "retrieval", "question_log", "source",
+    }  # fmt: skip
+    import json
+
+    json.dumps(record)  # a store must be able to keep it

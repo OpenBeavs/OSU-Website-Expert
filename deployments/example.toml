@@ -12,7 +12,8 @@
 # this file is index/owe_index/config.py.
 
 [store]
-# Where the index lives. This build has: "firestore".
+# Where the index lives. This build has: "firestore" and "postgres"
+# (PostgreSQL with the pgvector extension).
 kind = "firestore"
 # Firestore: the Google Cloud project. Empty means "read GCP_PROJECT_ID".
 project = ""
@@ -21,6 +22,11 @@ project = ""
 collection = "osu-knowledge"
 pages_collection = ""
 runs_collection = ""
+# PostgreSQL: the environment variable that carries the connection string
+# (postgresql://user:password@host:5432/database), and the schema that holds
+# the OWE's tables. The Index Builder creates the schema on its first run.
+url_env = "OWE_DATABASE_URL"
+schema = "owe"
 
 [embedding]
 # The Model that embeds pages and questions alike. Changing the model or the
