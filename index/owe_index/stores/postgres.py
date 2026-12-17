@@ -9,7 +9,10 @@ a local container. Everything lives in one schema (``owe`` by default):
                    last_crawled, embedding
     pages_<n>      index n's page records: content hash, index fingerprint
     runs           one row per Index Builder run, whichever index it wrote
-    question_log   the questions asked, kept for the configured number of days
+    question_log   the questions asked, each with its outcome and coverage
+                   score, kept for the configured number of days
+    model_calls    every Model call, with its purpose, tokens, and cost; kept
+                   when its question is deleted
 
 How the Design Brief's "Running at the same time" is met:
 
@@ -28,12 +31,14 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from threading import Lock
 from typing import Any
 
 from owe_index.embedding import check_vectors
 from owe_index.schema import PageState, SearchHit
 from owe_index.store import IndexMismatchError, ReplaceResult
+from owe_index.usage import BUDGET_PURPOSES, ModelCall, check_calls
 
 DEFAULT_SCHEMA = "owe"
 STATE_LIVE = "live"
@@ -274,8 +279,34 @@ class PostgresIndexWriter:
                     "CREATE TABLE IF NOT EXISTS {log} ("
                     " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
                     " asked_at timestamptz NOT NULL DEFAULT now(),"
-                    " question text NOT NULL)",
+                    " question text NOT NULL,"
+                    " outcome text NOT NULL DEFAULT '',"
+                    " coverage_score smallint)",
                     log=self._table("question_log"),
+                )
+            )
+            conn.execute(
+                _query(
+                    "CREATE TABLE IF NOT EXISTS {calls} ("
+                    " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
+                    " called_at timestamptz NOT NULL DEFAULT now(),"
+                    " question_id bigint REFERENCES {log} (id) ON DELETE SET NULL,"
+                    " purpose text NOT NULL,"
+                    " provider text NOT NULL,"
+                    " model text NOT NULL,"
+                    " input_tokens bigint NOT NULL,"
+                    " cached_input_tokens bigint NOT NULL,"
+                    " output_tokens bigint NOT NULL,"
+                    " cost_usd numeric(14, 8),"  # NULL: no price was configured
+                    " estimated boolean NOT NULL DEFAULT false)",
+                    calls=self._table("model_calls"),
+                    log=self._table("question_log"),
+                )
+            )
+            conn.execute(
+                _query(
+                    "CREATE INDEX IF NOT EXISTS model_calls_called_at ON {calls} (called_at)",
+                    calls=self._table("model_calls"),
                 )
             )
             conn.execute(
@@ -539,34 +570,80 @@ class PostgresIndexWriter:
         self._database.close()
 
 
-class PostgresQuestionLog:
-    """The questions asked, each kept for the configured number of days.
+class PostgresUsageLog:
+    """The usage log: questions asked, the Model calls made, and what they cost.
 
     The log holds question text, which a person may fill with personal
-    details, so it stays in the OWE's own store. The schema is created by the
-    Index Builder's writer; this class creates nothing.
+    details, so it stays in the OWE's own store, and questions are deleted
+    after the configured number of days. Their Model calls are kept, so the
+    record of what the OWE spent outlives the questions. The schema is created
+    by the Index Builder's writer; this class creates nothing.
     """
 
     def __init__(self, settings: PostgresSettings, *, database: _Database | None = None) -> None:
         self._settings = settings
         self._database = database or _Database(settings)
 
-    def add(self, question: str, *, asked_at: datetime | None = None) -> None:
-        with self._database.connection() as conn:
-            conn.execute(
-                _query(
-                    "INSERT INTO {log} (asked_at, question) VALUES (coalesce(%s::timestamptz, now()), %s)",
-                    log=_name(self._settings, "question_log"),
-                ),
-                (asked_at, question),
-            )
+    def _table(self, table: str) -> Any:
+        return _name(self._settings, table)
 
-    def count(self) -> int:
+    def answering_cost_since(self, since: datetime) -> Decimal:
         with self._database.connection() as conn:
             (total,) = conn.execute(
-                _query("SELECT count(*) FROM {log}", log=_name(self._settings, "question_log"))
+                _query(
+                    "SELECT coalesce(sum(cost_usd), 0) FROM {calls} "
+                    "WHERE called_at >= %s AND purpose = ANY(%s)",
+                    calls=self._table("model_calls"),
+                ),
+                (since, list(BUDGET_PURPOSES)),
             ).fetchone()
-        return total
+        return Decimal(total)
+
+    def record(
+        self,
+        *,
+        question: str,
+        outcome: str,
+        coverage_score: int | None,
+        calls: Sequence[ModelCall],
+        asked_at: datetime | None = None,
+    ) -> None:
+        check_calls(calls)
+        asked_at = asked_at or datetime.now(UTC)
+        # One transaction: a question is never recorded without its calls.
+        with self._database.connection() as conn, conn.cursor() as cur:
+            (question_id,) = cur.execute(
+                _query(
+                    "INSERT INTO {log} (asked_at, question, outcome, coverage_score) "
+                    "VALUES (%s, %s, %s, %s) RETURNING id",
+                    log=self._table("question_log"),
+                ),
+                (asked_at, question, outcome, coverage_score),
+            ).fetchone()
+            if calls:
+                cur.executemany(
+                    _query(
+                        "INSERT INTO {calls} (called_at, question_id, purpose, provider, model, "
+                        "input_tokens, cached_input_tokens, output_tokens, cost_usd, estimated) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        calls=self._table("model_calls"),
+                    ),
+                    [
+                        (
+                            asked_at,
+                            question_id,
+                            call.purpose,
+                            call.provider,
+                            call.model,
+                            call.input_tokens,
+                            call.cached_input_tokens,
+                            call.output_tokens,
+                            call.cost_usd,
+                            call.estimated,
+                        )
+                        for call in calls
+                    ],
+                )
 
     def delete_older_than(self, days: int) -> int:
         """Delete every question asked more than ``days`` days ago; return how many."""
@@ -574,7 +651,7 @@ class PostgresQuestionLog:
             cur = conn.execute(
                 _query(
                     "DELETE FROM {log} WHERE asked_at < now() - make_interval(days => %s)",
-                    log=_name(self._settings, "question_log"),
+                    log=self._table("question_log"),
                 ),
                 (days,),
             )

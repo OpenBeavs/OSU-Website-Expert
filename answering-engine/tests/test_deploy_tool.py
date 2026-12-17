@@ -15,15 +15,19 @@ deploy = importlib.util.module_from_spec(spec)
 sys.modules["owe_deploy"] = deploy  # dataclasses look the module up by name
 spec.loader.exec_module(deploy)
 
+# The settings the live Cloud Run service holds today, for the ADK engine and Firestore.
+TODAY = (
+    "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCP_PROJECT_ID",
+    "FIRESTORE_COLLECTION", "APP_URL", "HOST_OVERRIDE", "GOOGLE_API_KEY",
+)  # fmt: skip
+
+# A service that has been given what this Answering Engine needs.
 LIVE = deploy.ServiceState(
     exists=True,
-    setting_names=(
-        "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCP_PROJECT_ID",
-        "FIRESTORE_COLLECTION", "APP_URL", "HOST_OVERRIDE", "GOOGLE_API_KEY",
-    ),
+    setting_names=(*TODAY, "OWE_CONFIG", "OWE_DATABASE_URL"),
     serving_revisions=("osu-rag-agent-00012-b4j",),
     public=True,
-)  # fmt: skip
+)
 
 
 def plan(state=LIVE, revision_id="abc1234"):
@@ -59,7 +63,17 @@ def test_rollback_targets_the_revision_serving_before_the_deploy():
     assert p.promote[-1] == "--to-tags=candidate-abc1234=100"
 
 
-@pytest.mark.parametrize("missing", ["GOOGLE_API_KEY", "GCP_PROJECT_ID", "FIRESTORE_COLLECTION"])
+def test_this_engine_cannot_be_deployed_over_the_live_service_as_it_is_set_up_today():
+    # The live service runs the ADK engine against Firestore, which keeps no
+    # usage log. Deploying this code there would fail every question.
+    today = deploy.ServiceState(
+        exists=True, setting_names=TODAY, serving_revisions=LIVE.serving_revisions, public=True
+    )
+    with pytest.raises(deploy.DeployError, match="OWE_CONFIG, OWE_DATABASE_URL"):
+        plan(today)
+
+
+@pytest.mark.parametrize("missing", ["OWE_CONFIG", "OWE_DATABASE_URL"])
 def test_deploy_stops_if_the_live_service_lacks_a_required_setting(missing):
     state = deploy.ServiceState(
         exists=True,
@@ -104,7 +118,7 @@ def test_service_state_is_read_by_name_only():
         calls.append(list(command))
         joined = " ".join(command)
         if "env[].name" in joined:
-            out = "GCP_PROJECT_ID;FIRESTORE_COLLECTION;GOOGLE_API_KEY\n"
+            out = "OWE_CONFIG;OWE_DATABASE_URL;GOOGLE_API_KEY\n"
         elif "status.traffic" in joined:
             out = "osu-rag-agent-00012-b4j;osu-rag-agent-00011-f65\t100;0\n"
         else:

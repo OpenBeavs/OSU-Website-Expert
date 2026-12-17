@@ -8,7 +8,7 @@ The OSU Website Expert (OWE): an index builder that crawls `*.oregonstate.edu`, 
 
 ## Live system: read before changing anything
 
-- The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. It still serves the old name, `…/a2a/osu_rag_agent`, which the OpenBeavs Agent Registry lists. The code now names the agent `osu_website_expert`, so the deployment that first carries the new name, planned as the cutover to Azure, moves the address to `…/a2a/osu_website_expert`: update the Registry entry in the same step, or the OpenBeavs chat loses the OWE. The agent's name, the `agents/osu_website_expert/` folder, and the card's `name`/`url` must always agree: the name is the address.
+- The answering engine is **live** on Cloud Run (`osu-rag-agent`, `us-west1`, project `osu-genesis-hub`) and is the expert OpenBeavs demos. That revision is the earlier ADK engine on Firestore, deployed by hand; the engine in this repository cannot replace it there, because it needs the PostgreSQL store (`deploy.py` stops for that reason). The live service still serves the old name, `…/a2a/osu_rag_agent`, which the OpenBeavs Agent Registry lists. The code names the agent `osu_website_expert`, so the deployment that first carries the new name, planned as the cutover to Azure, moves the address to `…/a2a/osu_website_expert`: update the Registry entry in the same step, or the OpenBeavs chat loses the OWE. The agent's name (`AGENT_NAME` in `server.py`), its address, and the card's `name`/`url` must always agree: the name is the address.
 - The index is the Firestore collection `osu-knowledge`. Tests must never touch it. Use `owe_index.testing` (fake embedder) and `owe_index.stores.firestore_fake` (in-memory Firestore).
 - Do not deploy, dispatch workflows, crawl the live site, or write to Firestore unless explicitly asked. `docs/operations.md` has the release and rollback checklist.
 - The crawler sends one request at a time to all of `*.oregonstate.edu` (`CRAWL_MAX_DOMAIN_CONCURRENCY=1`, about a second apart), so OSU's firewall never sees a burst from one address. Raise it only after OSU's web team allowlists the crawler.
@@ -26,11 +26,11 @@ The build runs as five work packages, GitHub issues #6 to #10, one branch each, 
 index/owe_index/                    the contract both subsystems share; stores/ and embedders/ implement it
 index-builder/owe_index_builder/    scrape/ (crawler), integrate/ (chunk, embed, write), cli.py
 index-builder/seeds.txt, exclusions.txt, tools/visualize.py
-answering-engine/owe_answering_engine/   the agent and its search tool
-answering-engine/agents/osu_website_expert/   what `adk api_server --a2a` serves (agent.json is the card)
+answering-engine/owe_answering_engine/   server.py (A2A), workflow.py (the five steps), models/ (providers), pricing.py, agent_card.json
 answering-engine/deploy/                 deploy.py, cloudbuild.yaml
 tests/end-to-end/                   build an index from fixtures, then answer from it; isolation rules
 deployments/example.toml            a deployment's configuration file, every setting at its default
+deployments/development.toml        PostgreSQL + Azure OpenAI (GPT-4.1 mini); its prices are PROVISIONAL
 docs/operations.md                  the live Google Cloud deployment: release and rollback
 docs/architecture/                  the design set: Design Brief, query patterns, figures
 ```
@@ -39,9 +39,10 @@ Rules (enforced by `tests/end-to-end/test_package_isolation.py`):
 
 - `EMBEDDING_MODEL` and `EMBEDDING_DIMENSION` exist only in `index/owe_index/embedders/genai.py`.
 - Neither subsystem imports `owe_index.stores` or `owe_index.embedders`; `IndexSettings` opens the store and embedder.
-- Only `owe_index` imports Firestore or psycopg, or calls the embedding API.
+- Only `owe_index` imports Firestore or psycopg, or calls the embedding API. Google GenAI is imported in one more file, the answering Model's provider (`owe_answering_engine/models/genai.py`).
+- The Answering Engine's code names no Model; the configuration file does. It imports no agent framework.
 - `owe_index_builder` and `owe_answering_engine` never import each other.
-- The answering engine uses `IndexReader` (search only). Only the index builder uses `IndexWriter`.
+- The answering engine uses `IndexReader` (search only) and `UsageLog`. Only the index builder uses `IndexWriter`.
 
 ## Commands
 
@@ -61,10 +62,12 @@ uv run owe-index-builder run                                  # crawl + integrat
 uv run owe-index-builder freshness                            # read-only; exit 1 unless a FULL refresh succeeded recently
 uv run python index-builder/tools/visualize.py --no-open      # graph.html from discovered_urls.json
 
-# Answering engine (the container's command)
-uv run --env-file .env adk api_server --a2a --no_use_local_storage --port 8080 answering-engine/agents
+# Answering engine (the container's command, plus a configuration file)
+OWE_CONFIG=deployments/development.toml uv run --env-file .env owe-answering-engine --port 8080
+OWE_CONFIG=deployments/development.toml uv run --env-file .env owe-answering-engine ask "..."   # one question; CALLS THE PAID MODEL
 
-# Deploy (plan only unless --execute; never sets env vars, IAM, or traffic)
+# Deploy to Cloud Run (plan only unless --execute; never sets env vars, IAM, or traffic;
+# stops on the live service as it is set up today, which has no OWE_CONFIG)
 python answering-engine/deploy/deploy.py
 ```
 
@@ -97,15 +100,18 @@ The top level is the contract both subsystems share; each implementation sits on
 
 ### Answering engine (`answering-engine/`)
 
-- `owe_answering_engine/search.py`: `search_osu_knowledge(query, top_k=5)`; clients are created on first use.
-- `owe_answering_engine/agent.py`: `root_agent` (`osu_website_expert`); its model is the configuration file's `[answering] model`, or `gemini-2.5-flash` when none is named.
-- The container runs `adk api_server --a2a --no_use_local_storage`: sessions stay in memory, because the image's user cannot write `/app/agents`. The contract tests build their app from the Dockerfile's `CMD`, so keep the two in step.
-- Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
+- `owe_answering_engine/workflow.py`: `Answerer.answer(question)` runs the fixed sequence Budget, Retrieve, Score, Reply, Log. The Model is called for the coverage score (0, 1, 2; asked once more if the reply holds no score) and for the reply. The engine, not the Model, writes the Sources block (every URL the search returned, once) and the whole score-0 reply. `BudgetExhausted` at $250 or more over the preceding 24 hours; `AnsweringFailed` otherwise. Every Model call is logged with tokens and cost, failed questions included; an answer that cannot be logged is not given.
+- `owe_answering_engine/server.py`: the A2A server (`a2a-sdk` 0.3.26, A2A protocol 0.3.0), `build_app()`, and the `owe-answering-engine` command (`ask "question"` answers once on the terminal). An answer is a completed task with `owe_outcome` and `owe_coverage_score` in its metadata; a budget refusal is JSON-RPC error `-32050` with `data.reason = "budget_exhausted"`; a failure is a failed task. The store and Models open on the first question, so the server starts and serves its card unconfigured.
+- `owe_answering_engine/models/`: `ChatModel` (text in, text and token usage out; no tools), `azure_openai.py` (HTTPS to one deployment; endpoint, deployment, and API version from configuration), `genai.py`. `open_model()` reads `[answering]`.
+- `owe_answering_engine/pricing.py`: `Prices.from_config()` refuses a file with no input or output price. **Missing pricing never means free.**
+- `index/owe_index/usage.py`: `UsageLog`, `ModelCall`, the purposes (`coverage_score` and `answer` count toward the budget; `question_embedding` and `ingestion` do not), the outcomes. `PostgresUsageLog` keeps it (`question_log`, `model_calls`); `MemoryUsageLog` is the test stand-in. Firestore keeps none, so the engine refuses to answer from it.
+- `deployments/development.toml` holds provisional prices for GPT-4.1 mini. Verify them against the Azure deployment before production.
+- `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted Model. The container's `CMD` is checked against the package's entry point.
 
 ### Workflows
 
 - `etl.yml`: timer and manual button only (no push trigger). `INGEST_SOURCE` is `seeds` unless the repo variable `OWE_INGEST_SOURCE=crawl` or the manual input says otherwise.
-- `ci.yml`: lock check, ruff, pytest, both image builds, and a container start that checks the agent card and validates the reply to one question with `answering-engine/deploy/check_reply.py`.
+- `ci.yml`: lock check, ruff, pytest against a PostgreSQL service container, both image builds, and a container start that checks the agent card and validates the reply to one question with `answering-engine/deploy/check_reply.py` (`--expect not-configured`).
 
 ## Generated files (gitignored)
 

@@ -43,7 +43,9 @@ from owe_index.stores.postgres import (
     PostgresIndexReader,
     PostgresIndexWriter,
     PostgresSettings,
+    PostgresUsageLog,
 )
+from owe_index.usage import UsageLog
 
 CONFIG_ENV = "OWE_CONFIG"
 
@@ -84,15 +86,41 @@ class EmbeddingConfig:
     dimension: int = 0
     # The environment variable that carries the provider's key.
     api_key_env: str = "GOOGLE_API_KEY"
+    # US dollars per million tokens. Left out, question embeddings are logged
+    # with no cost, never as free.
+    usd_per_million: float | None = None
 
 
 @dataclass(frozen=True)
 class AnsweringConfig:
-    """``[answering]``: the Model that writes the reply."""
+    """``[answering]``: the Model that scores the passages and writes the reply.
 
-    provider: str = "google-genai"
-    # Empty means the Answering Engine's own default.
+    The code names no Model: the file must name one, and its prices, before
+    the Answering Engine answers. The providers are the Answering Engine's
+    (``owe_answering_engine.models``): ``azure-openai`` and ``google-genai``.
+    """
+
+    provider: str = "azure-openai"
     model: str = ""
+    # Azure OpenAI: the deployment's name (empty means the model's name), the
+    # environment variable that carries the resource's endpoint, and the API version.
+    deployment: str = ""
+    endpoint_env: str = "AZURE_OPENAI_ENDPOINT"
+    api_version: str = "2024-10-21"
+    # The environment variable that carries the key. Empty means the provider's
+    # usual one: AZURE_OPENAI_API_KEY or GOOGLE_API_KEY.
+    api_key_env: str = ""
+    # US dollars per million tokens. Input and output have no default: with
+    # either left out the Answering Engine refuses to answer, because a call
+    # with no price would count as free. Cached input left out is charged as input.
+    input_usd_per_million: float | None = None
+    cached_input_usd_per_million: float | None = None
+    output_usd_per_million: float | None = None
+    # Answering stops while the preceding 24 hours' answering cost is at or above this.
+    daily_budget_usd: float = 250.0
+    # The address callers reach this deployment at, for the agent card's url.
+    # Empty keeps the url in the card as shipped.
+    public_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -179,9 +207,23 @@ EMBEDDERS: dict[str, Callable[[EmbeddingConfig, str], Embedder]] = {
 }
 STORES = ("firestore", "postgres")
 
+# Settings with no default, and the type the file must give.
+_KINDS: dict[tuple[str, str], type] = {
+    ("page_selection", "max_depth"): int,
+    ("embedding", "usd_per_million"): float,
+    ("answering", "input_usd_per_million"): float,
+    ("answering", "cached_input_usd_per_million"): float,
+    ("answering", "output_usd_per_million"): float,
+}
+
 # Settings that must be at least this large.
 _MINIMUMS = {
     ("embedding", "dimension"): 0,
+    ("embedding", "usd_per_million"): 0,
+    ("answering", "input_usd_per_million"): 0,
+    ("answering", "cached_input_usd_per_million"): 0,
+    ("answering", "output_usd_per_million"): 0,
+    ("answering", "daily_budget_usd"): 0,
     ("page_selection", "max_depth"): 0,
     ("page_selection", "page_cap"): 1,
     ("page_selection", "short_page_words"): 0,
@@ -194,7 +236,7 @@ _MINIMUMS = {
 
 
 def _type_name(kind: type) -> str:
-    return {bool: "true or false", int: "a whole number", str: "text"}[kind]
+    return {bool: "true or false", int: "a whole number", float: "a number", str: "text"}[kind]
 
 
 def _section(cls: type, name: str, table: Any, where: str) -> Any:
@@ -207,16 +249,20 @@ def _section(cls: type, name: str, table: Any, where: str) -> Any:
             f"{where}: [{name}] has no setting named {', '.join(unknown)}. "
             f"It has: {', '.join(known)}."
         )
+    values = {}
     for key, value in table.items():
-        # A field's type is its default's, except max_depth, whose default is None.
-        kind = int if known[key].default is None else type(known[key].default)
-        # bool is a kind of int in Python; a setting that wants a number must not take one.
-        if type(value) is not kind:
+        # A field's type is its default's, unless it has none.
+        kind = _KINDS.get((name, key)) or type(known[key].default)
+        # bool is a kind of int in Python; a setting that wants a number must
+        # not take one. A whole number is a good price or budget.
+        accepted = (int, float) if kind is float else (kind,)
+        if type(value) not in accepted:
             raise ConfigError(f"{where}: [{name}] {key} must be {_type_name(kind)}, not {value!r}.")
         minimum = _MINIMUMS.get((name, key))
         if minimum is not None and value < minimum:
             raise ConfigError(f"{where}: [{name}] {key} must be at least {minimum}, not {value}.")
-    return cls(**table)
+        values[key] = float(value) if kind is float else value
+    return cls(**values)
 
 
 def parse_config(data: Mapping[str, Any], source: Path | None = None) -> DeploymentConfig:
@@ -361,3 +407,16 @@ class IndexSettings:
         if isinstance(self.store, PostgresSettings):
             return PostgresIndexWriter(self.store)
         return FirestoreIndexWriter(self.store)
+
+    def usage_log(self) -> UsageLog:
+        """The usage log, which only the PostgreSQL store keeps.
+
+        The Answering Engine cannot enforce its budget without one, so it
+        refuses to answer from a store that has none.
+        """
+        if isinstance(self.store, PostgresSettings):
+            return PostgresUsageLog(self.store)
+        raise ConfigError(
+            "The Firestore store keeps no usage log, so the answering budget cannot be "
+            'enforced. Choose the PostgreSQL store: [store] kind = "postgres".'
+        )

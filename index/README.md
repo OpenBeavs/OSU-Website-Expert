@@ -4,7 +4,7 @@ The OWE's knowledge index: chunks of oregonstate.edu pages with their embeddings
 
 - **Defines:** the contract both subsystems share, at the top of `owe_index/`: `IndexReader` and `IndexWriter` (`store.py`), `SearchHit` and `PageState` (`schema.py`), `Embedder` (`embedding.py`), and the deployment's configuration (`config.py`): `load_config()` reads the configuration file and `IndexSettings` opens the store and embedder it names.
 - **Implements:** the stores in `owe_index/stores/` (Firestore: the document fields, the document IDs, and the calls that write, delete, and search; PostgreSQL with pgvector: see below) and the embedder in `owe_index/embedders/` (Google GenAI: `gemini-embedding-001`, 768 dimensions, written only in `embedders/genai.py`).
-- **Used by:** `index-builder/`, which writes through `IndexWriter`, and `answering-engine/`, which reads through `IndexReader`. The reader can only search.
+- **Used by:** `index-builder/`, which writes through `IndexWriter`, and `answering-engine/`, which reads through `IndexReader` and writes the usage log through `UsageLog` (`usage.py`). The reader can only search.
 - **Store:** Firestore on the live deployment, until the cutover; PostgreSQL where the configuration file says `kind = "postgres"`. A store is a module in `owe_index/stores/` implementing the two interfaces in `owe_index/store.py`, chosen in `owe_index/config.py`; neither subsystem changes.
 - **Configuration:** one TOML file per deployment, named by `OWE_CONFIG` (see below). With `OWE_CONFIG` unset: `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION` (default `osu-knowledge`), and optionally `FIRESTORE_PAGES_COLLECTION` and `FIRESTORE_RUNS_COLLECTION`.
 
@@ -15,8 +15,8 @@ Each deployment has one configuration file. [`deployments/example.toml`](../depl
 | Section | Names | In effect today |
 |---|---|---|
 | `[store]` | the store (`firestore` or `postgres`); Firestore's project and collections; PostgreSQL's schema and the environment variable that carries its connection string | Yes |
-| `[embedding]` | the provider (`google-genai`), model, vector size, and the environment variable that carries the key | Yes |
-| `[answering]` | the provider and Model that writes the reply | Yes, for Google's models; another provider waits on the Answering Engine's own server (#8) |
+| `[embedding]` | the provider (`google-genai`), model, vector size, the environment variable that carries the key, and the price used to cost question embeddings | Yes |
+| `[answering]` | the provider (`azure-openai` or `google-genai`), the Model, the Azure deployment, the Model's prices, the daily budget, and the card's public address | Yes. The file must name the Model and its input and output prices, or the Answering Engine refuses to answer |
 | `[page_selection]` | depth limit, page cap, short-page threshold, how sitemaps are used, weekly crawls before a page leaves | `page_cap` only; the rest with the Index Builder's rules (#9) |
 | `[retrieval]` | one switch per step of the retrieval order | Read and checked; no step is built yet |
 | `[question_log]` | days a question is kept | Read and checked; the PostgreSQL store can delete by it, and the usage command that does so comes with #9 |
@@ -49,7 +49,8 @@ A page is skipped when its stored `content_hash` and `index_fingerprint` both ma
 | `passages_<n>` | passage of index n; key `(url, chunk_index)` | `title`, `text`, `last_crawled`, `embedding` |
 | `pages_<n>` | page of index n | `content_hash`, `index_fingerprint`, `chunk_count`, `last_indexed` |
 | `runs` | Index Builder run | `finished_at`, and the run summary as JSON, with the configuration settings the run ran under |
-| `question_log` | question asked | `asked_at`, `question`; rows older than the configured retention are deleted |
+| `question_log` | question asked | `asked_at`, `question`, `outcome`, `coverage_score`; rows older than the configured retention are deleted |
+| `model_calls` | Model call | `called_at`, `purpose`, `provider`, `model`, the three token counts, `cost_usd` (empty when no price is configured), `estimated`; kept when its question is deleted |
 
 What it does that Firestore does not (Design Brief, "Running at the same time"):
 

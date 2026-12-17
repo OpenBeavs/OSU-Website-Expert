@@ -27,10 +27,6 @@ COPY answering-engine/owe_answering_engine/ answering-engine/owe_answering_engin
 
 RUN uv sync --frozen --no-dev --no-editable --package owe-answering-engine
 
-# `adk api_server --a2a` serves each folder under /app/agents that holds an
-# agent.json. The folder name is the A2A address: /a2a/osu_website_expert.
-COPY answering-engine/agents/ /app/agents/
-
 RUN adduser --disabled-password --gecos "" appuser
 USER appuser
 ENV PATH="/app/.venv/bin:$PATH"
@@ -41,12 +37,10 @@ EXPOSE 8080
 #   /a2a/osu_website_expert                               (JSON-RPC endpoint)
 #   /a2a/osu_website_expert/.well-known/agent-card.json   (agent card)
 #
-# --no_use_local_storage keeps sessions in memory. Without it, ADK writes a
-# session database under the agents folder, which this image deliberately
-# leaves owned by root and read-only to appuser: the card would be served but
-# every question would fail. ADK already switches to in-memory sessions by
-# itself on Cloud Run; the flag makes every other host behave the same way.
-# OpenBeavs starts a fresh conversation on each request, so nothing is lost.
+# The server keeps nothing on disk, so it runs as a user who can write nowhere.
+# Its configuration is the file named by OWE_CONFIG, with the keys and the
+# database address in the environment; without them it still starts and serves
+# its card, and a question fails with what is missing.
 #
-# tests/test_a2a_contract.py builds its app from this exact command.
-CMD ["adk", "api_server", "--port=8080", "--host=0.0.0.0", "--a2a", "--no_use_local_storage", "/app/agents"]
+# tests/test_a2a_contract.py checks this command against the package's entry point.
+CMD ["owe-answering-engine", "--host=0.0.0.0", "--port=8080"]

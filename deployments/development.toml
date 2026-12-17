@@ -1,0 +1,33 @@
+# The development and evaluation deployment: PostgreSQL, and Azure OpenAI for
+# answering, with GPT-4.1 mini as the first Model to evaluate.
+#
+#   OWE_CONFIG=deployments/development.toml
+#
+# Keys and addresses stay in the environment:
+#   OWE_DATABASE_URL        postgresql://user:password@host:5432/database
+#   AZURE_OPENAI_ENDPOINT   https://<resource>.openai.azure.com
+#   AZURE_OPENAI_API_KEY    the Azure OpenAI resource's key
+#   GOOGLE_API_KEY          for embeddings, which still use Google GenAI
+#
+# Settings not named here take the defaults in deployments/example.toml.
+
+[store]
+kind = "postgres"
+
+[answering]
+provider = "azure-openai"
+model = "gpt-4.1-mini"
+# The name the Model was deployed under in the Azure OpenAI resource. Change it
+# to match the deployment; it need not be the Model's name.
+deployment = "gpt-4.1-mini"
+
+# PROVISIONAL PRICES, in US dollars per million tokens. They were set for
+# development and have NOT been checked against the Azure deployment the OWE
+# will use. Verify each against that deployment's price before production:
+# the $250 budget is only as accurate as these three numbers.
+input_usd_per_million = 0.40
+cached_input_usd_per_million = 0.10
+output_usd_per_million = 1.60
+
+# Answering stops while the preceding 24 hours' answering cost is at or above this.
+daily_budget_usd = 250.0
