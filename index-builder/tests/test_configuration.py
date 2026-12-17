@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from owe_index_builder import cli
@@ -63,3 +65,69 @@ def test_a_wrong_configuration_file_fails_before_any_page_is_requested(
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert cli.main(command) == 1
     assert crawl_caps == []
+
+
+@pytest.mark.parametrize("source", ["seeds", "crawl"])
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("content", [None, "[page_selection", "[page_selection]\npage_cpa = 10\n"])
+def test_integrate_rejects_bad_configuration_before_loading_pages(
+    tmp_path, monkeypatch, source, dry_run, content
+):
+    """Configuration errors fail even dry runs, before input, network, or clients."""
+    path = tmp_path / "owe.toml"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    monkeypatch.setenv("OWE_CONFIG", str(path))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid configuration reached page loading or a service client")
+
+    for name in ("load_crawl_output", "load_seed_pages", "read_url_list"):
+        monkeypatch.setattr(cli.sources, name, forbidden)
+    monkeypatch.setattr(cli, "_open_store", forbidden)
+    monkeypatch.setattr(cli, "_open_embedder", forbidden)
+    summary = tmp_path / "summary.json"
+    command = ["integrate", "--source", source, "--summary-json", str(summary)]
+    if dry_run:
+        command.append("--dry-run")
+    assert cli.main(command) == 1
+    record = json.loads(summary.read_text(encoding="utf-8"))
+    assert record["fatal_error"]
+    assert str(path) in record["fatal_error"]
+
+
+@pytest.mark.parametrize("source", ["seeds", "crawl"])
+def test_valid_configuration_dry_run_needs_no_credentials_or_clients(
+    tmp_path, monkeypatch, source, crawl_output
+):
+    """Checking the file must not turn a dry run into an authenticated operation."""
+    from owe_index_builder.testing import word_chunker
+
+    path = tmp_path / "owe.toml"
+    path.write_text("[page_selection]\npage_cap = 200\n", encoding="utf-8")
+    monkeypatch.setenv("OWE_CONFIG", str(path))
+    for name in ("GCP_PROJECT_ID", "GOOGLE_API_KEY", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(name, raising=False)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("dry run tried to fetch a page, require credentials, or open a client")
+
+    monkeypatch.setattr(cli.IndexSettings, "from_env", forbidden)
+    monkeypatch.setattr(cli.sources, "fetch_page", forbidden)
+    monkeypatch.setattr(cli, "_open_store", forbidden)
+    monkeypatch.setattr(cli, "_open_embedder", forbidden)
+    real_integrate = cli.integrate
+    monkeypatch.setattr(
+        cli, "integrate", lambda pages, **kw: real_integrate(pages, chunker=word_chunker(20), **kw)
+    )
+    if source == "seeds":
+        seeds = tmp_path / "seeds.txt"
+        seeds.write_text("https://oregonstate.edu/\n", encoding="utf-8")
+        inputs = ["--seeds", str(seeds)]
+    else:
+        output = crawl_output(
+            {"https://oregonstate.edu/": {"title": "Home", "text": "OSU information " * 40}}
+        )
+        inputs = ["--crawl-output", str(output)]
+    assert cli.main(["integrate", "--source", source, "--dry-run", *inputs]) == 0

@@ -111,6 +111,13 @@ def cmd_crawl(args: argparse.Namespace) -> int:
 def cmd_integrate(args: argparse.Namespace) -> int:
     source, dry_run = args.source, args.dry_run
 
+    # Validate the file before loading inputs, including credential-free dry runs.
+    # IndexSettings also checks credentials, so it is opened only for a real run.
+    try:
+        load_config()
+    except ConfigError as exc:
+        return _failed(source, dry_run, str(exc), args)
+
     # 1. Load the pages. A dry run of the seed list does not fetch them.
     try:
         if source == "crawl":
