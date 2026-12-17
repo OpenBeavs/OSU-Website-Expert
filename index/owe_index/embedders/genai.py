@@ -1,6 +1,8 @@
-"""Google GenAI embeddings, with the model and vector size defined below.
+"""Google GenAI embeddings, with their default model and vector size defined below.
 
-These constants are the single definition. A question embedded with a
+A deployment's configuration file may name another model or size
+(``owe_index.config``); these constants are what it gets otherwise, and what
+the live index was built with. A question embedded with a
 different model or size than the pages were is compared against vectors it
 cannot match, and the search returns wrong passages with no error. Changing
 either one means rebuilding the whole index before the answering engine uses
@@ -23,10 +25,16 @@ EMBEDDING_BATCH_SIZE = 100  # Google GenAI's maximum texts per request
 class GenAIEmbedder:
     """Embeds with Google GenAI using the index's model and vector size."""
 
-    model = EMBEDDING_MODEL
-    dimension = EMBEDDING_DIMENSION
-
-    def __init__(self, api_key: str = "", *, client: Any | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str = "",
+        *,
+        model: str = EMBEDDING_MODEL,
+        dimension: int = EMBEDDING_DIMENSION,
+        client: Any | None = None,
+    ) -> None:
+        self.model = model
+        self.dimension = dimension
         self._api_key = api_key
         self._client = client
         self._client_lock = Lock()

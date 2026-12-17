@@ -30,6 +30,7 @@ answering-engine/owe_answering_engine/   the agent and its search tool
 answering-engine/agents/osu_website_expert/   what `adk api_server --a2a` serves (agent.json is the card)
 answering-engine/deploy/                 deploy.py, cloudbuild.yaml
 tests/end-to-end/                   build an index from fixtures, then answer from it; isolation rules
+deployments/example.toml            a deployment's configuration file, every setting at its default
 docs/operations.md                  the live Google Cloud deployment: release and rollback
 docs/architecture/                  the design set: Design Brief, query patterns, figures
 ```
@@ -50,7 +51,8 @@ uv run pytest                          # offline; no credentials
 uv run pytest -m network               # the one test that downloads the tiktoken table
 uv run ruff check . && uv run ruff format --check .
 
-# Index builder (config from env; load a file with `uv run --env-file .env ...`)
+# Index builder (config from env; load a file with `uv run --env-file .env ...`;
+# OWE_CONFIG=<file>.toml names a deployment's configuration file)
 uv run owe-index-builder integrate --source crawl --dry-run   # embeds/writes nothing, no credentials
 uv run owe-index-builder integrate --source crawl             # WRITES the index
 uv run owe-index-builder integrate --source seeds             # WRITES the index (seed URLs only)
@@ -77,9 +79,9 @@ The top level is the contract both subsystems share; each implementation sits on
 - `store.py`: `IndexReader` (search only) and `IndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`).
 - `schema.py`: `SearchHit` and `PageState`.
 - `embedding.py`: the `Embedder` protocol (`model`, `dimension`, `embed_documents`, `embed_query`), used for pages and questions alike, and `check_vectors`.
-- `config.py`: `IndexSettings.from_env()` (`GCP_PROJECT_ID`, `GOOGLE_API_KEY`, `FIRESTORE_COLLECTION`) and its `embedder()`, `reader()`, and `writer()`, the only place a store or embedder is chosen.
+- `config.py`: the deployment's configuration file, TOML, named by `OWE_CONFIG` (`load_config()` returns a `DeploymentConfig`; `deployments/example.toml` lists every setting at its default; a misspelled setting is an error). `IndexSettings.from_env()` reads it and its `embedder()`, `reader()`, and `writer()` are the only place a store or embedder is chosen. With `OWE_CONFIG` unset, as in `etl.yml` and the live service, `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, and `FIRESTORE_COLLECTION` locate Firestore as before. Of the page-selection settings only `page_cap` reaches the crawler so far; the retrieval and question-log settings are read and checked, and nothing uses them yet.
 - `stores/firestore.py`: `FirestoreSettings`; chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`; `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter`. `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
-- `embedders/genai.py`: `GenAIEmbedder` and the model constants (`gemini-embedding-001`, 768 dimensions); refuses vectors of any other size.
+- `embedders/genai.py`: `GenAIEmbedder` and its default model constants (`gemini-embedding-001`, 768 dimensions), which the configuration file's `[embedding]` can override; refuses vectors of any other size than the one it was given.
 - Collections: `osu-knowledge` (chunks), `osu-knowledge-pages` (hashes), `osu-knowledge-runs` (run summaries).
 
 ### Index builder (`index-builder/owe_index_builder/`)
@@ -94,7 +96,7 @@ The top level is the contract both subsystems share; each implementation sits on
 ### Answering engine (`answering-engine/`)
 
 - `owe_answering_engine/search.py`: `search_osu_knowledge(query, top_k=5)`; clients are created on first use.
-- `owe_answering_engine/agent.py`: `root_agent` (`osu_website_expert`, `gemini-2.5-flash`).
+- `owe_answering_engine/agent.py`: `root_agent` (`osu_website_expert`); its model is the configuration file's `[answering] model`, or `gemini-2.5-flash` when none is named.
 - The container runs `adk api_server --a2a --no_use_local_storage`: sessions stay in memory, because the image's user cannot write `/app/agents`. The contract tests build their app from the Dockerfile's `CMD`, so keep the two in step.
 - Pinned to `google-adk==1.31.1` (A2A protocol 0.3.0), the release production was built with. `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted model.
 

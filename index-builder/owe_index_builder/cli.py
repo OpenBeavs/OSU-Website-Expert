@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from owe_index import ConfigError, Embedder, IndexSettings, IndexWriter
+from owe_index import ConfigError, Embedder, IndexSettings, IndexWriter, load_config
 from owe_index_builder import paths
 from owe_index_builder.integrate import sources
 from owe_index_builder.integrate.pipeline import DEFAULT_WORKERS, integrate
@@ -78,9 +78,27 @@ def _failed(source: str, dry_run: bool, message: str, args: argparse.Namespace) 
     return EXIT_FAILED
 
 
+def _apply_page_selection(crawler) -> None:
+    """Give the crawler the configuration file's page cap.
+
+    With no configuration file the crawler keeps the limits it read from the
+    environment (``CRAWL_MAX_PAGES``), as ``etl.yml`` sets them. The other
+    page-selection settings reach the crawler with the rules that use them.
+    """
+    config = load_config()
+    if config.source is not None:
+        crawler.CRAWL_MAX_PAGES = config.page_selection.page_cap
+        log.info("Page cap %d, from %s", crawler.CRAWL_MAX_PAGES, config.source)
+
+
 def cmd_crawl(args: argparse.Namespace) -> int:
     from owe_index_builder.scrape import crawler
 
+    try:
+        _apply_page_selection(crawler)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return EXIT_FAILED
     if args.output:
         crawler.DISCOVERED_URLS_FILE = Path(args.output)
     discovered = crawler.crawl()
@@ -92,6 +110,13 @@ def cmd_crawl(args: argparse.Namespace) -> int:
 
 def cmd_integrate(args: argparse.Namespace) -> int:
     source, dry_run = args.source, args.dry_run
+
+    # Validate the file before loading inputs, including credential-free dry runs.
+    # IndexSettings also checks credentials, so it is opened only for a real run.
+    try:
+        load_config()
+    except ConfigError as exc:
+        return _failed(source, dry_run, str(exc), args)
 
     # 1. Load the pages. A dry run of the seed list does not fetch them.
     try:
@@ -172,6 +197,10 @@ def cmd_integrate(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     from owe_index_builder.scrape import crawler
 
+    try:
+        _apply_page_selection(crawler)
+    except ConfigError as exc:
+        return _failed("crawl", args.dry_run, str(exc), args)
     controller = crawler.CrawlController()
     discovered = crawler.crawl(controller=controller)
     if controller.stop_requested.is_set() and not controller.embed_requested.is_set():

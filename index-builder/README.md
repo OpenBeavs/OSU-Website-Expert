@@ -6,7 +6,7 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 - **Writes:** the index, through `owe-index`. Nothing else.
 - **Skips unchanged pages:** each page's content hash is stored in the index, so the skip works on any machine, including a GitHub runner that starts empty.
 - **Runs:** GitHub Actions starts it (`.github/workflows/etl.yml`) on a daily timer or by hand. `Dockerfile` packages it for a job runner; nothing uses that image yet.
-- **Environment:** the index's variables, the crawl limits (`CRAWL_MAX_DEPTH`, `CRAWL_MAX_PAGES`, `CRAWL_DELAY`, and the rest in `.env.example`), and `ETL_MAX_WORKERS`. `OWE_SEEDS_FILE`, `OWE_EXCLUSIONS_FILE`, and `OWE_CRAWL_OUTPUT` override file locations.
+- **Environment:** `OWE_CONFIG`, naming the deployment's configuration file ([index/README.md](../index/README.md)), whose `page_cap` then replaces `CRAWL_MAX_PAGES`; the index's variables, the crawl limits (`CRAWL_MAX_DEPTH`, `CRAWL_MAX_PAGES`, `CRAWL_DELAY`, and the rest in `.env.example`), and `ETL_MAX_WORKERS`. `OWE_SEEDS_FILE`, `OWE_EXCLUSIONS_FILE`, and `OWE_CRAWL_OUTPUT` override file locations.
 - **Tools:** `tools/visualize.py` draws the graph of a crawl from `discovered_urls.json`.
 
 ## Commands
@@ -20,6 +20,12 @@ The scheduled job. It scrapes oregonstate.edu, then integrates what it found int
 | `owe-index-builder freshness` | Read-only. Exit 1 unless the job ran within `--max-age-hours` (default 36) without failing **and** a `full` refresh of at least `--min-pages` pages succeeded in that time. |
 
 `integrate` and `run` take `--dry-run`, `--max-failure-rate`, `--summary-json`, `--workers`, `--skip-thin`, and `--limited`. Exit codes are 0 ok, 1 failed, 2 partial; see the root README.
+
+`integrate` validates the configuration file named by `OWE_CONFIG` before loading
+pages or fetching seed URLs, including during a dry run. A missing or invalid
+configuration file exits 1 and reports the error in the run summary. Dry runs
+need no credentials and open no store or embedding client; they validate the
+file, not access to the configured services.
 
 ## What changed from `etl_pipeline.py`
 
