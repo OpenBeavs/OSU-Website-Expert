@@ -40,7 +40,11 @@ DEFAULT_REGION = "us-west1"
 AGENT_NAME = "osu_website_expert"
 
 # Settings the engine cannot answer without. Checked by name; values are never read.
-REQUIRED_SETTINGS = ("GCP_PROJECT_ID", "FIRESTORE_COLLECTION", "GOOGLE_API_KEY")
+# The engine needs a configuration file and the PostgreSQL store, which keeps
+# the usage log its budget is enforced from. The live Cloud Run service has
+# neither: it runs the earlier ADK engine against Firestore, and this check
+# stops this code from being deployed over it.
+REQUIRED_SETTINGS = ("OWE_CONFIG", "OWE_DATABASE_URL")
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 
@@ -150,8 +154,9 @@ def build_plan(
     if state.missing_settings:
         raise DeployError(
             f"The live service is missing required setting(s): {', '.join(state.missing_settings)}. "
-            "Nothing was deployed. Add them first (see docs/operations.md); this script will not "
-            "set or replace environment variables."
+            "Nothing was deployed. This Answering Engine answers only with a configuration file "
+            "and the PostgreSQL store, so a service still set up for Firestore keeps the revision "
+            "it has. This script will not set or replace environment variables."
         )
 
     tag = candidate_tag(revision_id)

@@ -50,9 +50,26 @@ def test_every_setting_has_the_default_the_design_gives_it():
         runs_collection="",
     )
     assert config.embedding == EmbeddingConfig(
-        provider="google-genai", model="", dimension=0, api_key_env="GOOGLE_API_KEY"
+        provider="google-genai",
+        model="",
+        dimension=0,
+        api_key_env="GOOGLE_API_KEY",
+        usd_per_million=None,
     )
-    assert config.answering == AnsweringConfig(provider="google-genai", model="")
+    # The code names no answering Model and no price: a deployment must give both.
+    assert config.answering == AnsweringConfig(
+        provider="azure-openai",
+        model="",
+        deployment="",
+        endpoint_env="AZURE_OPENAI_ENDPOINT",
+        api_version="2024-10-21",
+        api_key_env="",
+        input_usd_per_million=None,
+        cached_input_usd_per_million=None,
+        output_usd_per_million=None,
+        daily_budget_usd=250.0,
+        public_url="",
+    )
     # Design Brief, "Page selection": no depth limit, a cap of 5,000, 150 words,
     # sitemaps for the daily run and the coverage check, two weekly crawls.
     assert config.page_selection == PageSelectionConfig(
@@ -86,10 +103,15 @@ def test_the_example_file_lists_every_setting_at_its_default():
             continue
         assert getattr(config, section.name) == getattr(DeploymentConfig(), section.name)
         named = set(data[section.name])
-        expected = {f.name for f in fields(section.default_factory)}
-        # max_depth has no "no limit" value in TOML, so the example shows it commented out.
-        assert named == expected - {"max_depth"}, section.name
-    assert "# max_depth = 3" in EXAMPLE.read_text(encoding="utf-8")
+        # A setting with no default has no value TOML can write, so the example
+        # shows it commented out.
+        text = EXAMPLE.read_text(encoding="utf-8")
+        for setting in fields(section.default_factory):
+            if setting.default is None:
+                assert setting.name not in named
+                assert f"\n# {setting.name} = " in text, setting.name
+            else:
+                assert setting.name in named, f"[{section.name}] {setting.name}"
 
 
 def test_a_file_changes_only_what_it_names(config_file):
@@ -161,6 +183,11 @@ def test_each_setting_can_be_set(config_file):
         ("[question_log]\nretention_days = 0\n", "retention_days must be at least 1"),
         ("[embedding]\nmodel = 3\n", "model must be text"),
         ("[embedding]\ndimension = -5\n", "dimension must be at least 0"),
+        ("[answering]\ninput_usd_per_million = '0.40'\n", "must be a number"),
+        ("[answering]\ninput_usd_per_million = true\n", "must be a number"),
+        ("[answering]\noutput_usd_per_million = -1.6\n", "must be at least 0"),
+        ("[answering]\ndaily_budget_usd = -1\n", "must be at least 0"),
+        ("[embedding]\nusd_per_million = 'free'\n", "must be a number"),
         ("[store]\nkind = 'mongo'\n", "kind is 'mongo'; this build has: firestore"),
         (
             "[embedding]\nprovider = 'nobody'\n",
@@ -340,3 +367,59 @@ def test_a_run_record_can_name_the_settings(config_file):
     import json
 
     json.dumps(record)  # a store must be able to keep it
+
+
+# -- the answering Model, its prices, and the budget ---------------------------
+
+
+def test_the_file_names_the_answering_model_its_prices_and_the_budget(config_file):
+    config = load_config(
+        config_file(
+            """
+            [answering]
+            provider = "azure-openai"
+            model = "gpt-4.1-mini"
+            deployment = "owe-eval"
+            endpoint_env = "OWE_ENDPOINT"
+            api_version = "2025-01-01"
+            api_key_env = "OWE_KEY"
+            input_usd_per_million = 0.40
+            cached_input_usd_per_million = 0.10
+            output_usd_per_million = 1.60
+            daily_budget_usd = 100
+            public_url = "https://owe.example.org"
+            [embedding]
+            usd_per_million = 0.15
+            """
+        )
+    )
+    assert config.answering == AnsweringConfig(
+        "azure-openai", "gpt-4.1-mini", "owe-eval", "OWE_ENDPOINT", "2025-01-01", "OWE_KEY",
+        0.40, 0.10, 1.60, 100.0, "https://owe.example.org",
+    )  # fmt: skip
+    assert config.embedding.usd_per_million == 0.15
+    # A whole number is a good price or budget, and is kept as a number of dollars.
+    assert isinstance(config.answering.daily_budget_usd, float)
+
+
+def test_a_price_left_out_is_absent_not_zero(config_file):
+    config = load_config(config_file('[answering]\nmodel = "m"\n'))
+    assert config.answering.input_usd_per_million is None
+    assert config.answering.output_usd_per_million is None
+    assert config.embedding.usd_per_million is None
+    # A price of zero has to be written down to be a price of zero.
+    free = load_config(config_file("[answering]\ninput_usd_per_million = 0\n", "free.toml"))
+    assert free.answering.input_usd_per_million == 0.0
+
+
+def test_only_the_postgresql_store_keeps_a_usage_log(config_file):
+    from owe_index.stores.postgres import PostgresUsageLog
+
+    with pytest.raises(ConfigError, match='keeps no usage log.*kind = "postgres"'):
+        IndexSettings.from_env(ENV).usage_log()
+
+    path = config_file('[store]\nkind = "postgres"\n')
+    settings = IndexSettings.from_env(
+        {"OWE_CONFIG": str(path), "GOOGLE_API_KEY": "k", "OWE_DATABASE_URL": "postgresql://h/db"}
+    )
+    assert isinstance(settings.usage_log(), PostgresUsageLog)

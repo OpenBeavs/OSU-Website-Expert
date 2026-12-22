@@ -39,12 +39,43 @@ model = ""
 dimension = 0
 # The environment variable that carries the provider's key.
 api_key_env = "GOOGLE_API_KEY"
+#
+# usd_per_million: the price of embedding, in US dollars per million tokens.
+# Left out, question embeddings are logged with no cost, never as free.
+# usd_per_million = 0.15
 
 [answering]
-# The Model that writes the reply. Empty means the Answering Engine's own
-# default, the model the live service runs.
-provider = "google-genai"
+# The Model that scores the passages and writes the reply. The code names no
+# Model: the Answering Engine answers only once this section names one and
+# gives its prices. deployments/development.toml is a filled-in example.
+#
+# This build has the providers "azure-openai" and "google-genai".
+provider = "azure-openai"
 model = ""
+# Azure OpenAI: the name the Model was deployed under (empty means the Model's
+# name), the environment variable that carries the resource's endpoint
+# (https://<resource>.openai.azure.com), and the API version.
+deployment = ""
+endpoint_env = "AZURE_OPENAI_ENDPOINT"
+api_version = "2024-10-21"
+# The environment variable that carries the key. Empty means the provider's
+# usual one: AZURE_OPENAI_API_KEY or GOOGLE_API_KEY.
+api_key_env = ""
+#
+# Prices, in US dollars per million tokens. Input and output have no default:
+# with either left out the Answering Engine refuses to answer, because a call
+# with no price would count toward the budget as nothing. Cached input left
+# out is charged at the input price.
+# input_usd_per_million = 0.40
+# cached_input_usd_per_million = 0.10
+# output_usd_per_million = 1.60
+#
+# Answering stops while the cost of the preceding 24 hours' scoring and
+# answering calls is at or above this many US dollars.
+daily_budget_usd = 250.0
+# The address callers reach this deployment at, for the agent card's url:
+# "<public_url>/a2a/osu_website_expert". Empty keeps the url in the card as shipped.
+public_url = ""
 
 [page_selection]
 # Which pages the crawl reaches and the index keeps. The page cap takes effect
@@ -79,6 +110,6 @@ passage_notes = false
 rerank = false
 
 [question_log]
-# Days a question is kept before it is deleted. Read and checked today; the
-# question log arrives with the PostgreSQL store (issue #7).
+# Days a question is kept before it is deleted. The PostgreSQL store keeps the
+# log; the command that deletes by this setting comes with issue #9.
 retention_days = 90

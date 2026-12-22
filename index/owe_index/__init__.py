@@ -12,6 +12,7 @@ from owe_index.config import ConfigError, DeploymentConfig, IndexSettings, load_
 from owe_index.embedding import Embedder, EmbeddingError, check_vectors
 from owe_index.schema import PageState, SearchHit
 from owe_index.store import IndexMismatchError, IndexReader, IndexWriter, ReplaceResult
+from owe_index.usage import ModelCall, UsageLog
 
 __all__ = [
     "ConfigError",
@@ -22,9 +23,11 @@ __all__ = [
     "IndexReader",
     "IndexSettings",
     "IndexWriter",
+    "ModelCall",
     "PageState",
     "ReplaceResult",
     "SearchHit",
+    "UsageLog",
     "check_vectors",
     "load_config",
 ]

@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Check the answering engine's reply to one A2A question.
 
-    python answering-engine/deploy/check_reply.py reply.json --request-id ci --expect no-credentials
+    python answering-engine/deploy/check_reply.py reply.json --request-id ci --expect not-configured
 
-Used by CI against the freshly built container, which has no credentials, and
-usable by hand against a deployed candidate (``--expect answer``).
+Used by CI against the freshly built container, which has no configuration,
+and usable by hand against a deployed candidate (``--expect answer``).
 
 It passes only when the reply shows the request went all the way through the
 server: a well-formed JSON-RPC 2.0 response to *this* request, carrying a task
-for which ADK created a session. Then:
+the OSU Website Expert created. Then:
 
-``--expect no-credentials``  the task must have failed, and for exactly one
-    reason: the model call had no API key. Any other failure (a storage or
-    permission error, a crash, an unknown method) fails the check.
+``--expect not-configured``  the task must have failed, and for exactly one
+    reason: the deployment's configuration or credentials are missing. Any
+    other failure (a storage or permission error, a crash, an unknown method)
+    fails the check.
 ``--expect answer``  the task must have completed with a non-empty text answer.
+
+A refusal for the answering budget is a JSON-RPC error, not a task, and fails
+either check with the budget named in the message.
 
 Standard library only. Exit code 0 on success, 1 otherwise.
 """
@@ -27,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 AGENT_NAME = "osu_website_expert"
-MISSING_CREDENTIAL_MARKERS = ("api key", "api_key", "credential")
+NOT_CONFIGURED_MARKERS = ("environment variable", "configuration file", "[store]", "[answering]")
 STORAGE_MARKERS = (
     "permission denied",
     "permissionerror",
@@ -67,10 +71,8 @@ def check_reply(reply: Any, *, request_id: str, expect: str) -> str:
         raise ReplyError("the result is not an A2A task")
 
     metadata = result.get("metadata") or {}
-    if metadata.get("adk_app_name") != AGENT_NAME:
+    if metadata.get("owe_agent") != AGENT_NAME:
         raise ReplyError(f"the task was not handled by {AGENT_NAME} (metadata: {metadata})")
-    if not metadata.get("adk_session_id"):
-        raise ReplyError("no session was created for the request")
 
     status = result.get("status") or {}
     state = status.get("state")
@@ -80,17 +82,17 @@ def check_reply(reply: Any, *, request_id: str, expect: str) -> str:
     if any(marker in lowered for marker in STORAGE_MARKERS):
         raise ReplyError(f"the server hit a storage or permission error: {status_text[:300]}")
 
-    if expect == "no-credentials":
+    if expect == "not-configured":
         if state != "failed":
             raise ReplyError(
-                f"expected the task to fail for lack of an API key; state is {state!r}"
+                f"expected the task to fail for lack of configuration; state is {state!r}"
             )
-        if not any(marker in lowered for marker in MISSING_CREDENTIAL_MARKERS):
+        if not any(marker in lowered for marker in NOT_CONFIGURED_MARKERS):
             raise ReplyError(
-                "the task failed for a reason other than missing credentials: "
+                "the task failed for a reason other than missing configuration: "
                 f"{status_text[:300] or '(no reason given)'}"
             )
-        return f"request reached the model call and stopped there as expected: {status_text[:120]}"
+        return f"request reached the workflow and stopped there as expected: {status_text[:120]}"
 
     if state != "completed":
         raise ReplyError(f"expected a completed task; state is {state!r}: {status_text[:300]}")
@@ -106,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("reply", help="File holding the HTTP response body.")
     parser.add_argument("--request-id", required=True, help="The JSON-RPC id that was sent.")
-    parser.add_argument("--expect", choices=("no-credentials", "answer"), required=True)
+    parser.add_argument("--expect", choices=("not-configured", "answer"), required=True)
     args = parser.parse_args(argv)
 
     try:
