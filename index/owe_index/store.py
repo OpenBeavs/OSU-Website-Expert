@@ -53,6 +53,17 @@ class IndexWriter(Protocol):
         """Make the index hold exactly these chunks for the page, then record its hash."""
         ...
 
+    def remove_page(self, url: str) -> int:
+        """Remove a page's passages and its record. Returns the passages removed."""
+        ...
+
+    def set_missed_sweeps(self, counts: Mapping[str, int]) -> None:
+        """Set, for each indexed page named, the weekly crawls in a row that missed it.
+
+        Replacing a page sets its count back to zero.
+        """
+        ...
+
     def record_run(self, run_id: str, summary: Mapping[str, Any]) -> None:
         """Store one index-builder run's summary (what a freshness check reads)."""
         ...

@@ -70,6 +70,21 @@ CRAWL_ROBOTS_IGNORE_DOMAINS: set[str] = {
 
 BASE_URL_TO_SCRAPE = os.environ.get("BASE_URL_TO_SCRAPE", "oregonstate.edu")
 
+# The page-selection settings below are set by the command line from the
+# deployment's configuration file (Design Brief, "Page selection"). Left as
+# they are, the crawler behaves as it always has.
+
+# URL prefixes the crawl is kept to, e.g. "https://advantage.oregonstate.edu/ip-licensing".
+# Empty: all of *.oregonstate.edu. A prefix covers itself and everything beneath it.
+CRAWL_SCOPE_PREFIXES: list[str] = []
+
+# True: a thin page's links are followed (the page itself stays out of the index).
+# False: a thin page's links are not followed, as before.
+CRAWL_FOLLOW_THIN_LINKS = False
+
+# Recorded in the output: "daily", "weekly", or None for a crawl given no mode.
+CRAWL_MODE: str | None = None
+
 # Pages with fewer than this many words after boilerplate removal are considered
 # "thin" — they are still recorded in JSON but their outbound links are NOT
 # enqueued, preventing stub/index pages from spawning huge BFS sub-trees.
@@ -403,6 +418,19 @@ def is_oregonstate_url(url: str) -> bool:
     parsed = urlparse(url)
     host = parsed.hostname or ""
     return host == BASE_URL_TO_SCRAPE or host.endswith("." + BASE_URL_TO_SCRAPE)
+
+
+def in_crawl_scope(url: str) -> bool:
+    """Whether the crawl may request a URL: on the site, and under a scope prefix if any is set."""
+    if not is_oregonstate_url(url):
+        return False
+    if not CRAWL_SCOPE_PREFIXES:
+        return True
+    for prefix in CRAWL_SCOPE_PREFIXES:
+        prefix = prefix.rstrip("/")
+        if url == prefix or url.startswith(prefix + "/"):
+            return True
+    return False
 
 
 def normalize_url(url: str) -> str:
@@ -846,7 +874,7 @@ def extract_links(html: str, base_url: str) -> list[str]:
         absolute   = urljoin(base_url, href)
         normalized = normalize_url(absolute)
 
-        if is_oregonstate_url(normalized) and not should_skip_url(normalized):
+        if in_crawl_scope(normalized) and not should_skip_url(normalized):
             links.append(normalized)
 
     return links
@@ -866,6 +894,7 @@ class _WorkItem:
 def crawl(
     seed_urls:  list[str] | None = None,
     controller: CrawlController | None = None,
+    known_urls: set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Parallel BFS crawl starting from seed URLs.
@@ -877,6 +906,10 @@ def crawl(
     An optional CrawlController enables interactive mid-crawl commands
     (skip domain/path/url, stop, embed).  If none is provided a fresh one
     is created and its stdin thread is started automatically.
+
+    ``known_urls`` are pages the caller already holds. A link to one is not
+    followed, so a crawl seeded with the pages that changed fetches those
+    pages and whatever new pages they link to, and nothing else.
 
     Returns a dict of {url: metadata} for all successfully crawled URLs.
     The metadata includes 'text' and 'title' so the ETL pipeline can skip
@@ -943,6 +976,8 @@ def crawl(
         if norm not in visited:
             pending_queue.append(_WorkItem(url=norm, depth=0, referrer="[seed]"))
             visited.add(norm)
+    if known_urls:
+        visited.update(normalize_url(url) for url in known_urls)
 
     def _process_one(item: _WorkItem) -> tuple[_WorkItem, FetchResult]:
         """Worker: fetch one URL and return its result. Run in thread pool."""
@@ -1092,7 +1127,7 @@ def crawl(
                     domain_counts[domain] = domain_counts.get(domain, 0) + 1
                     pc = pages_crawled
 
-                if is_thin:
+                if is_thin and not CRAWL_FOLLOW_THIN_LINKS:
                     log.debug("  [thin] %d words, skipping child links: %s", word_count, item.url)
 
                 # ── Enqueue child links ─────────────────────────────────────
@@ -1100,7 +1135,7 @@ def crawl(
                 new_cross_domain = 0
                 links_found      = 0
 
-                if item.depth < CRAWL_MAX_DEPTH and not is_thin:
+                if item.depth < CRAWL_MAX_DEPTH and (CRAWL_FOLLOW_THIN_LINKS or not is_thin):
                     links       = extract_links(result.html, item.url)
                     links_found = len(links)
                     with _state_lock:
@@ -1163,6 +1198,15 @@ def crawl(
 
     crawl_ended_at = datetime.now(timezone.utc).isoformat()
 
+    # The loop ends with pages still queued only when the page cap held them back
+    # (a stop clears the queue). The cap is a safety stop: the crawl is incomplete.
+    page_cap_hit = bool(pending_queue) and not controller.stop_requested.is_set()
+    if page_cap_hit:
+        log.warning(
+            "Page cap of %d reached with %d page(s) still queued; the crawl is incomplete.",
+            CRAWL_MAX_PAGES, len(pending_queue),
+        )
+
     # ── Build domain summary ─────────────────────────────────────────────────
     domain_summary: dict[str, Any] = {}
     for url_entry, meta in discovered.items():
@@ -1197,8 +1241,14 @@ def crawl(
                 else "operator_stop" if controller.stop_requested.is_set()
                 else None
             ),
+            # True when the page cap stopped the crawl with pages still queued.
+            "page_cap_hit": page_cap_hit,
             "seed_urls":  seed_urls,
             "config": {
+                "mode":              CRAWL_MODE,
+                "scope_prefixes":    list(CRAWL_SCOPE_PREFIXES),
+                "follow_thin_links": CRAWL_FOLLOW_THIN_LINKS,
+                "min_text_words":    MIN_TEXT_WORDS,
                 "max_depth":     CRAWL_MAX_DEPTH,
                 "max_pages":     CRAWL_MAX_PAGES,
                 "crawl_delay_s": CRAWL_DELAY,

@@ -69,8 +69,9 @@ Each run prints a summary, writes it to `--summary-json` if asked, adds it to th
 
 | Scope | Meaning |
 |---|---|
-| `full` | The crawler's output from a crawl at full limits (5,000 pages, depth 3, or more). |
-| `limited` | A reduced crawl: a trial at lower limits, a crawl that was interrupted (the crawler records this in its output), or `--limited`. |
+| `full` | The crawler's output from a crawl at full limits (5,000 pages, depth 3, or more). Under a configuration file: a crawl of the whole site that ran to its own end without reaching the page cap. |
+| `daily` | A `run --mode daily`: the indexed pages whose sitemap date changed, and the new pages they link to. |
+| `limited` | A reduced crawl: a trial at lower limits, a crawl that was interrupted (the crawler records this in its output), a crawl kept to a `--scope`, one that hit the page cap, or `--limited`. |
 | `seeds` | The seed list only. |
 
 ### Freshness
@@ -78,7 +79,7 @@ Each run prints a summary, writes it to `--summary-json` if asked, adds it to th
 `owe-index-builder freshness` answers two different questions and exits 1 unless both are yes:
 
 - **Is the job alive?** A run finished within `--max-age-hours` (default 36) and did not fail.
-- **Is the knowledge fresh?** A `full` run succeeded within that time and covered at least `--min-pages` pages (default 100).
+- **Is the knowledge fresh?** A `full` run succeeded within that time and covered at least `--min-pages` pages (default 100), or a `daily` run succeeded within it.
 
 A seed-only or limited run keeps the job alive but never makes the knowledge fresh. That is the case the old setup hid for months: a green daily job that refreshed one page.
 

@@ -8,13 +8,22 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from owe_index.embedders.genai import EMBEDDING_DIMENSION
-from owe_index.usage import BUDGET_PURPOSES, ModelCall, check_calls
+from owe_index.usage import (
+    BUDGET_PURPOSES,
+    OUTCOME_REFUSED_BUDGET,
+    BudgetStop,
+    ModelCall,
+    PurposeTotals,
+    UsageTotals,
+    check_calls,
+)
 
 
 class FakeEmbedder:
@@ -76,18 +85,89 @@ class MemoryUsageLog:
 
     def __init__(self) -> None:
         self.questions: list[LoggedQuestion] = []
+        self.other_calls: list[tuple[datetime, ModelCall]] = []  # calls with no question
+        self.summaries: list[dict[str, Any]] = []
+
+    def _calls(self) -> list[tuple[datetime, ModelCall]]:
+        asked = [(entry.asked_at, call) for entry in self.questions for call in entry.calls]
+        return asked + self.other_calls
 
     def answering_cost_since(self, since: datetime) -> Decimal:
         return sum(
             (
                 call.cost_usd
-                for entry in self.questions
-                if entry.asked_at >= since
-                for call in entry.calls
-                if call.purpose in BUDGET_PURPOSES and call.cost_usd is not None
+                for called_at, call in self._calls()
+                if called_at >= since
+                and call.purpose in BUDGET_PURPOSES
+                and call.cost_usd is not None
             ),
             Decimal(0),
         )
+
+    def record_calls(self, calls: Sequence[ModelCall], called_at: datetime | None = None) -> None:
+        check_calls(calls)
+        self.other_calls += [(called_at or datetime.now(UTC), call) for call in calls]
+
+    def usage_between(self, start: datetime, end: datetime) -> UsageTotals:
+        asked = sorted(
+            (entry for entry in self.questions if start <= entry.asked_at < end),
+            key=lambda entry: entry.asked_at,
+        )
+        questions: dict[str, int] = {}
+        stops: list[BudgetStop] = []
+        previous = ""
+        for entry in asked:
+            questions[entry.outcome] = questions.get(entry.outcome, 0) + 1
+            if entry.outcome == OUTCOME_REFUSED_BUDGET:
+                if previous == OUTCOME_REFUSED_BUDGET:
+                    last = stops[-1]
+                    stops[-1] = BudgetStop(last.first_refusal, entry.asked_at, last.refused + 1)
+                else:
+                    stops.append(BudgetStop(entry.asked_at, entry.asked_at, 1))
+            previous = entry.outcome
+        totals: dict[str, PurposeTotals] = {}
+        for called_at, call in self._calls():
+            if not start <= called_at < end:
+                continue
+            so_far = totals.get(call.purpose, PurposeTotals(call.purpose))
+            totals[call.purpose] = PurposeTotals(
+                purpose=call.purpose,
+                calls=so_far.calls + 1,
+                input_tokens=so_far.input_tokens + call.input_tokens,
+                cached_input_tokens=so_far.cached_input_tokens + call.cached_input_tokens,
+                output_tokens=so_far.output_tokens + call.output_tokens,
+                cost_usd=so_far.cost_usd + (call.cost_usd or Decimal(0)),
+                unpriced_calls=so_far.unpriced_calls + (call.cost_usd is None),
+            )
+        return UsageTotals(
+            questions=questions,
+            purposes=[totals[purpose] for purpose in sorted(totals)],
+            budget_stops=stops,
+        )
+
+    def write_summary(
+        self,
+        summary: Mapping[str, Any],
+        *,
+        period_start: datetime,
+        period_end: datetime,
+        written_at: datetime | None = None,
+    ) -> None:
+        self.summaries.append(dict(summary))
+
+    def recent_summaries(self, limit: int = 10) -> list[dict[str, Any]]:
+        return list(reversed(self.summaries))[:limit]
+
+    def delete_older_than(self, days: int) -> int:
+        cutoff = datetime.now(UTC) - timedelta(days=days)
+        kept = [entry for entry in self.questions if entry.asked_at >= cutoff]
+        # As in PostgreSQL, a deleted question's Model calls are kept.
+        for entry in self.questions:
+            if entry.asked_at < cutoff:
+                self.other_calls += [(entry.asked_at, call) for call in entry.calls]
+        deleted = len(self.questions) - len(kept)
+        self.questions = kept
+        return deleted
 
     def record(
         self,

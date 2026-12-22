@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from owe_index import ModelCall, UsageLog
+from owe_index import ModelCall, UsageLog, UsageReports
 from owe_index.testing import MemoryUsageLog
 from owe_index.usage import (
     BUDGET_PURPOSES,
@@ -114,6 +114,86 @@ def test_a_question_with_no_calls_is_recorded(log):
 
 
 # -- what PostgreSQL keeps -----------------------------------------------------
+
+
+# -- what the usage command reads and writes (Q13) ------------------------------
+
+
+def test_both_logs_serve_the_usage_command(log):
+    assert isinstance(log.usage, UsageReports)
+
+
+def test_a_period_s_totals_count_questions_by_outcome_and_calls_by_purpose(log):
+    record(log.usage, [call(PURPOSE_COVERAGE_SCORE, "0.10"), call(PURPOSE_ANSWER, "0.25")])
+    record(
+        log.usage,
+        [call(PURPOSE_QUESTION_EMBEDDING, None, input_tokens=9, cached_input_tokens=0)],
+        at=NOW + timedelta(minutes=1),
+        outcome="no_answer",
+    )
+    record(log.usage, [call(PURPOSE_ANSWER, "5.00")], at=NOW - timedelta(hours=13))  # before
+    record(log.usage, [call(PURPOSE_ANSWER, "7.00")], at=NOW + timedelta(hours=1))  # at the end
+
+    totals = log.usage.usage_between(NOW - timedelta(hours=12), NOW + timedelta(hours=1))
+
+    assert totals.questions == {"answered": 1, "no_answer": 1}
+    by_purpose = {t.purpose: t for t in totals.purposes}
+    assert set(by_purpose) == {PURPOSE_ANSWER, PURPOSE_COVERAGE_SCORE, PURPOSE_QUESTION_EMBEDDING}
+    answer = by_purpose[PURPOSE_ANSWER]
+    assert (answer.calls, answer.input_tokens, answer.cached_input_tokens) == (1, 1000, 200)
+    assert (answer.output_tokens, answer.cost_usd, answer.unpriced_calls) == (
+        100,
+        Decimal("0.25"),
+        0,
+    )
+    # A call with no price is counted as unpriced, never as free.
+    embedding = by_purpose[PURPOSE_QUESTION_EMBEDDING]
+    assert (embedding.calls, embedding.cost_usd, embedding.unpriced_calls) == (1, Decimal(0), 1)
+    assert totals.budget_stops == []
+
+
+def test_the_index_builder_s_calls_are_recorded_with_no_question_and_outside_the_budget(log):
+    log.usage.record_calls(
+        [call(PURPOSE_INGESTION, "0.03", input_tokens=200_000, cached_input_tokens=0)], NOW
+    )
+
+    totals = log.usage.usage_between(NOW - timedelta(hours=1), NOW + timedelta(hours=1))
+    assert totals.questions == {}
+    (ingestion,) = totals.purposes
+    assert (ingestion.purpose, ingestion.input_tokens) == (PURPOSE_INGESTION, 200_000)
+    assert ingestion.cost_usd == Decimal("0.03")
+    assert log.usage.answering_cost_since(NOW - timedelta(hours=24)) == Decimal(0)
+
+
+def test_each_period_the_budget_stopped_answering_is_reported(log):
+    minute = timedelta(minutes=1)
+    outcomes = ["answered", "refused_budget", "refused_budget", "answered", "refused_budget"]
+    for i, outcome in enumerate(outcomes):
+        record(log.usage, [], at=NOW + i * minute, outcome=outcome)
+
+    totals = log.usage.usage_between(NOW, NOW + timedelta(hours=1))
+
+    assert totals.questions == {"answered": 2, "refused_budget": 3}
+    assert [(s.first_refusal, s.last_refusal, s.refused) for s in totals.budget_stops] == [
+        (NOW + minute, NOW + 2 * minute, 2),
+        (NOW + 4 * minute, NOW + 4 * minute, 1),
+    ]
+
+
+def test_usage_summaries_are_kept_apart_from_the_log_newest_first(log):
+    assert log.usage.recent_summaries() == []
+    for hour in (0, 12):
+        log.usage.write_summary(
+            {"record_type": "usage_summary", "hour": hour},
+            period_start=NOW + timedelta(hours=hour - 12),
+            period_end=NOW + timedelta(hours=hour),
+        )
+
+    assert [s["hour"] for s in log.usage.recent_summaries()] == [12, 0]
+    assert [s["hour"] for s in log.usage.recent_summaries(limit=1)] == [12]
+    # A summary is no question and no Model call.
+    totals = log.usage.usage_between(NOW - timedelta(days=1), NOW + timedelta(days=1))
+    assert totals.questions == {} and totals.purposes == []
 
 
 def test_postgresql_keeps_the_question_and_each_call_s_tokens_and_cost(postgres):

@@ -32,3 +32,5 @@ class PageState:
     index_fingerprint: str
     chunk_count: int = 0
     last_indexed: str = ""
+    # Weekly crawls in a row that did not reach the page, or could not fetch it.
+    missed_sweeps: int = 0

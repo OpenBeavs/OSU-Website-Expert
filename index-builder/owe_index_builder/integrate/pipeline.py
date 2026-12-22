@@ -54,6 +54,12 @@ class _PageResult:
     deleted: int = 0
     stage: str = ""
     error: str = ""
+    embedded_tokens: int = 0  # estimated; counted once the embedding call was made
+
+
+def estimate_tokens(texts: Iterable[str]) -> int:
+    """About four characters a token. The embedder reports no count of its own."""
+    return sum((len(text) + 3) // 4 for text in texts)
 
 
 def _process_page(
@@ -90,6 +96,7 @@ def _process_page(
         embeddings = embedder.embed_documents(chunks)
     except Exception as exc:  # noqa: BLE001
         return _PageResult(page.url, "failed", stage="embed", error=str(exc))
+    tokens = estimate_tokens(chunks)
 
     try:
         result = writer.replace_page(
@@ -101,8 +108,13 @@ def _process_page(
             index_fingerprint=fingerprint,
         )
     except Exception as exc:  # noqa: BLE001
-        return _PageResult(page.url, "failed", stage="store", error=str(exc))
-    return _PageResult(page.url, "updated", chunks=result.written, deleted=result.deleted)
+        # The embedding was made and paid for, whether or not the page was stored.
+        return _PageResult(
+            page.url, "failed", stage="store", error=str(exc), embedded_tokens=tokens
+        )
+    return _PageResult(
+        page.url, "updated", chunks=result.written, deleted=result.deleted, embedded_tokens=tokens
+    )
 
 
 def integrate(
@@ -121,6 +133,7 @@ def integrate(
     crawl_failed: int = 0,
     crawl_domains_blocked: Iterable[str] = (),
     crawl_interrupted: bool = False,
+    mode: str = "",
 ) -> RunSummary:
     """Integrate ``pages`` and return what happened. Never raises for a single page."""
     if not dry_run and (embedder is None or writer is None):
@@ -137,6 +150,7 @@ def integrate(
         crawl_failed=crawl_failed,
         crawl_domains_blocked=list(crawl_domains_blocked),
         crawl_interrupted=crawl_interrupted,
+        mode=mode,
     )
 
     # One entry per URL; a later duplicate would only overwrite the earlier one.
@@ -170,6 +184,7 @@ def integrate(
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
         for done, result in enumerate(executor.map(work, unique.values()), 1):
+            summary.embedded_tokens += result.embedded_tokens
             if result.status == "updated":
                 summary.updated += 1
                 summary.chunks_written += result.chunks

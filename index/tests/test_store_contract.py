@@ -201,3 +201,34 @@ def test_reader_ignores_page_records_and_run_records(store):
     store.writer.record_run("run-1", {"status": "ok", "finished_at": "2026-12-01T06:00:00Z"})
     hits = store.reader.search(embedder.embed_query("chunk"), 10)
     assert len(hits) == 1 and hits[0].text == "only chunk"
+
+
+# -- removing pages (Q12) ------------------------------------------------------
+
+
+def test_remove_page_takes_the_passages_and_the_record_and_leaves_other_pages(store):
+    _replace(store.writer, URL, ["dining chunk one", "dining chunk two"])
+    _replace(store.writer, OTHER, ["housing chunk"], title="Housing")
+
+    assert store.writer.remove_page(URL) == 2
+
+    assert _passages(store.reader) == {(OTHER, "housing chunk")}
+    assert set(store.writer.load_page_states()) == {OTHER}
+    # Removing a page the index does not hold removes nothing and is no error.
+    assert store.writer.remove_page(URL) == 0
+
+
+def test_missed_sweeps_are_counted_per_page_and_cleared_when_the_page_is_replaced(store):
+    _replace(store.writer, URL, ["dining chunk"])
+    _replace(store.writer, OTHER, ["housing chunk"], title="Housing")
+    assert store.writer.load_page_states()[URL].missed_sweeps == 0
+
+    store.writer.set_missed_sweeps({URL: 1, "https://oregonstate.edu/not-indexed": 1})
+
+    states = store.writer.load_page_states()
+    assert states[URL].missed_sweeps == 1 and states[OTHER].missed_sweeps == 0
+    assert set(states) == {URL, OTHER}  # a page the index does not hold is not created
+    assert states[URL].content_hash == "h1"  # the rest of the record is kept
+
+    _replace(store.writer, URL, ["dining chunk, rewritten"], content_hash="h2")
+    assert store.writer.load_page_states()[URL].missed_sweeps == 0
