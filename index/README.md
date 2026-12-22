@@ -17,13 +17,13 @@ Each deployment has one configuration file. [`deployments/example.toml`](../depl
 | `[store]` | the store (`firestore` or `postgres`); Firestore's project and collections; PostgreSQL's schema and the environment variable that carries its connection string | Yes |
 | `[embedding]` | the provider (`google-genai`), model, vector size, the environment variable that carries the key, and the price used to cost question embeddings | Yes |
 | `[answering]` | the provider (`azure-openai` or `google-genai`), the Model, the Azure deployment, the Model's prices, the daily budget, and the card's public address | Yes. The file must name the Model and its input and output prices, or the Answering Engine refuses to answer |
-| `[page_selection]` | depth limit, page cap, short-page threshold, how sitemaps are used, weekly crawls before a page leaves | `page_cap` only; the rest with the Index Builder's rules (#9) |
+| `[page_selection]` | depth limit, page cap, short-page threshold, how sitemaps are used, weekly crawls before a page leaves | Yes, for every crawl run with a file ([index-builder/README.md](../index-builder/README.md), "Page selection") |
 | `[retrieval]` | one switch per step of the retrieval order | Read and checked; no step is built yet |
-| `[question_log]` | days a question is kept | Read and checked; the PostgreSQL store can delete by it, and the usage command that does so comes with #9 |
+| `[question_log]` | days a question is kept | Yes: `owe-index-builder usage` deletes older questions each time it runs |
 
 The file holds no secret. It names the environment variable that carries each key, and when `[store] project` is empty the project comes from `GCP_PROJECT_ID`.
 
-With a file, the file alone locates the store: `FIRESTORE_COLLECTION` and its two companions are ignored, and the crawler's page cap comes from the file, not `CRAWL_MAX_PAGES`. With `OWE_CONFIG` unset, nothing changes from before the file existed, which is how `etl.yml` and the live service run until the cutover.
+With a file, the file alone locates the store: `FIRESTORE_COLLECTION` and its two companions are ignored, and the crawler's page-selection rules come from the file, not from `CRAWL_MAX_PAGES`, `CRAWL_MAX_DEPTH`, and `CRAWL_MIN_WORDS`. With `OWE_CONFIG` unset, nothing changes from before the file existed, which is how `etl.yml` and the live service run until the cutover.
 
 Adding an embedder is a module in `owe_index/embedders/` and one entry in `EMBEDDERS` in `config.py`; the file can then name it.
 

@@ -78,22 +78,26 @@ daily_budget_usd = 250.0
 public_url = ""
 
 [page_selection]
-# Which pages the crawl reaches and the index keeps. The page cap takes effect
-# today. The other settings are read and checked, and take effect when the
-# Index Builder gains the rules that use them (issue #9).
+# Which pages the crawl reaches and the index keeps. With a configuration file
+# these rules are in force for every crawl, and each run record names them.
 #
 # max_depth: links followed from a seed. Leave it out for no limit.
 # max_depth = 3
 #
-# A safety stop on the pages one crawl fetches.
+# A safety stop on the pages one crawl fetches. A crawl that reaches it with
+# pages still queued is recorded as failed.
 page_cap = 5000
 # A page with fewer words has its links followed and stays out of the index.
+# 0 indexes every page.
 short_page_words = 150
-# Sitemaps choose the daily run's pages: those whose date changed.
+# Sitemaps choose the daily run's pages: the indexed pages whose date changed.
+# false: a daily run crawls from the seed list instead.
 sitemaps_choose_daily_pages = true
-# Sitemaps are compared with the crawl, as a coverage check in the run record.
+# The weekly crawl is compared with the sitemaps, as a coverage check in the
+# run record. A sitemap never adds a page to the index.
 sitemaps_check_coverage = true
-# Weekly crawls in a row before an unlinked or failing page leaves the index.
+# Weekly crawls in a row before a page no link reaches, or one that keeps
+# failing with an error other than 404 or 410, leaves the index.
 weekly_crawls_before_removal = 2
 
 [retrieval]
@@ -111,5 +115,5 @@ rerank = false
 
 [question_log]
 # Days a question is kept before it is deleted. The PostgreSQL store keeps the
-# log; the command that deletes by this setting comes with issue #9.
+# log, and `owe-index-builder usage`, run every 12 hours, deletes by this setting.
 retention_days = 90

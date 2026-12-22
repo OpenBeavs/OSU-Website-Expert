@@ -45,7 +45,7 @@ from owe_index.stores.postgres import (
     PostgresSettings,
     PostgresUsageLog,
 )
-from owe_index.usage import UsageLog
+from owe_index.usage import UsageLog, UsageReports
 
 CONFIG_ENV = "OWE_CONFIG"
 
@@ -420,3 +420,9 @@ class IndexSettings:
             "The Firestore store keeps no usage log, so the answering budget cannot be "
             'enforced. Choose the PostgreSQL store: [store] kind = "postgres".'
         )
+
+    def usage_reports(self) -> UsageReports | None:
+        """The usage log as the Index Builder uses it, or None on a store that keeps none."""
+        if isinstance(self.store, PostgresSettings):
+            return PostgresUsageLog(self.store)
+        return None

@@ -68,6 +68,7 @@ PAGE_FIELD_CONTENT_HASH = "content_hash"
 PAGE_FIELD_FINGERPRINT = "index_fingerprint"
 PAGE_FIELD_CHUNK_COUNT = "chunk_count"
 PAGE_FIELD_LAST_INDEXED = "last_indexed"
+PAGE_FIELD_MISSED_SWEEPS = "missed_sweeps"
 
 
 def url_id_prefix(url: str) -> str:
@@ -193,6 +194,7 @@ class FirestoreIndexWriter:
                 index_fingerprint=data.get(PAGE_FIELD_FINGERPRINT, ""),
                 chunk_count=int(data.get(PAGE_FIELD_CHUNK_COUNT, 0) or 0),
                 last_indexed=data.get(PAGE_FIELD_LAST_INDEXED, ""),
+                missed_sweeps=int(data.get(PAGE_FIELD_MISSED_SWEEPS, 0) or 0),
             )
         return states
 
@@ -262,6 +264,40 @@ class FirestoreIndexWriter:
             }
         )
         return ReplaceResult(written=len(chunks), deleted=len(stale))
+
+    def remove_page(self, url: str) -> int:
+        """Delete the page's chunks, then its record, so a failure leaves the record."""
+        chunks = [
+            doc.reference
+            for doc in self._chunks.where(filter=_equals(FIELD_URL_HASH, url_id_prefix(url)))
+            .select([FIELD_URL])
+            .stream()
+            if (doc.to_dict() or {}).get(FIELD_URL) == url
+        ]
+        for start in range(0, len(chunks), _BATCH_LIMIT):
+            batch = self._client.batch()
+            for ref in chunks[start : start + _BATCH_LIMIT]:
+                batch.delete(ref)
+            batch.commit()
+        self._pages.document(page_doc_id(url)).delete()
+        return len(chunks)
+
+    def set_missed_sweeps(self, counts: Mapping[str, int]) -> None:
+        states = self.load_page_states() if counts else {}
+        for url, missed in counts.items():
+            state = states.get(url)
+            if state is None:
+                continue
+            self._pages.document(page_doc_id(url)).set(
+                {
+                    PAGE_FIELD_URL: url,
+                    PAGE_FIELD_CONTENT_HASH: state.content_hash,
+                    PAGE_FIELD_FINGERPRINT: state.index_fingerprint,
+                    PAGE_FIELD_CHUNK_COUNT: state.chunk_count,
+                    PAGE_FIELD_LAST_INDEXED: state.last_indexed,
+                    PAGE_FIELD_MISSED_SWEEPS: int(missed),
+                }
+            )
 
     def record_run(self, run_id: str, summary: Mapping[str, Any]) -> None:
         self._runs.document(run_id).set(dict(summary))

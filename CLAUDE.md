@@ -59,6 +59,10 @@ uv run owe-index-builder integrate --source crawl             # WRITES the index
 uv run owe-index-builder integrate --source seeds             # WRITES the index (seed URLs only)
 uv run owe-index-builder crawl                                # requests pages from the LIVE site
 uv run owe-index-builder run                                  # crawl + integrate
+OWE_CONFIG=<file>.toml uv run owe-index-builder run --mode weekly   # LIVE site; whole crawl, then REMOVES pages found gone
+OWE_CONFIG=<file>.toml uv run owe-index-builder run --mode daily    # LIVE site; pages whose sitemap date changed
+uv run owe-index-builder run --scope https://advantage.oregonstate.edu/ip-licensing   # LIVE site; one subtree
+OWE_CONFIG=<file>.toml uv run owe-index-builder usage               # writes the usage summary; DELETES questions past retention
 uv run owe-index-builder freshness                            # read-only; exit 1 unless a FULL refresh succeeded recently
 uv run python index-builder/tools/visualize.py --no-open      # graph.html from discovered_urls.json
 
@@ -71,7 +75,7 @@ OWE_CONFIG=deployments/development.toml uv run --env-file .env owe-answering-eng
 python answering-engine/deploy/deploy.py
 ```
 
-Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/integrate/summary.py`). A run that finds another run holding the index writes nothing, is recorded as `skipped`, and exits 0; `freshness` passes over skipped runs. `run` claims the index before it crawls. `RunSummary.exit_code()` is the only place the outcome is decided; never adjust the code after the fact. Crawl failures count toward the failure rate. Each run records a scope (`full`, `limited`, `seeds`); only `full` runs count as refreshing the index.
+Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/integrate/summary.py`). A run that finds another run holding the index writes nothing, is recorded as `skipped`, and exits 0; `freshness` passes over skipped runs. `run` claims the index before it crawls. `RunSummary.exit_code()` is the only place the outcome is decided; never adjust the code after the fact. Crawl failures count toward the failure rate. Each run records a scope (`full`, `daily`, `limited`, `seeds`); only `full` and `daily` runs count as refreshing the index. Under a configuration file a crawl that reaches the page cap with pages still queued is failed, and a daily run with no changed page is ok.
 
 ## Architecture
 
@@ -79,24 +83,27 @@ Exit codes of `integrate`/`run`: 0 ok, 1 failed, 2 partial (`owe_index_builder/i
 
 The top level is the contract both subsystems share; each implementation sits one level down.
 
-- `store.py`: `IndexReader` (search only) and `IndexWriter` (`replace_page`, `load_page_states`, `record_run`, `recent_runs`, and `begin_run`/`end_run`, which claim the index for one run), and `IndexMismatchError`.
+- `store.py`: `IndexReader` (search only) and `IndexWriter` (`replace_page`, `remove_page`, `set_missed_sweeps`, `load_page_states`, `record_run`, `recent_runs`, and `begin_run`/`end_run`, which claim the index for one run), and `IndexMismatchError`.
 - `schema.py`: `SearchHit` and `PageState`.
 - `embedding.py`: the `Embedder` protocol (`model`, `dimension`, `embed_documents`, `embed_query`), used for pages and questions alike, and `check_vectors`.
-- `config.py`: the deployment's configuration file, TOML, named by `OWE_CONFIG` (`load_config()` returns a `DeploymentConfig`; `deployments/example.toml` lists every setting at its default; a misspelled setting is an error). `IndexSettings.from_env()` reads it and its `embedder()`, `reader()`, and `writer()` are the only place a store or embedder is chosen. With `OWE_CONFIG` unset, as in `etl.yml` and the live service, `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, and `FIRESTORE_COLLECTION` locate Firestore as before. Of the page-selection settings only `page_cap` reaches the crawler so far; the retrieval and question-log settings are read and checked, and nothing uses them yet.
+- `config.py`: the deployment's configuration file, TOML, named by `OWE_CONFIG` (`load_config()` returns a `DeploymentConfig`; `deployments/example.toml` lists every setting at its default; a misspelled setting is an error). `IndexSettings.from_env()` reads it and its `embedder()`, `reader()`, and `writer()` are the only place a store or embedder is chosen. With `OWE_CONFIG` unset, as in `etl.yml` and the live service, `GCP_PROJECT_ID`, `GOOGLE_API_KEY`, and `FIRESTORE_COLLECTION` locate Firestore as before. With a file, `[page_selection]` is in force for every crawl and `[question_log]` for the usage command; the retrieval settings are read and checked, and nothing uses them yet.
 - `stores/firestore.py`: `FirestoreSettings`; chunk fields `{url, title, text, last_crawled, url_hash, chunk_index, embedding}`; chunk ID `{md5(url)[:12]}#{chunk_index}` (unchanged from the original pipeline); page-state ID `sha256(url)`; `FirestoreIndexReader.search()` (cosine `find_nearest`) and `FirestoreIndexWriter`. `replace_page` writes new chunks, deletes leftovers, then stores the page hash last.
 - `embedders/genai.py`: `GenAIEmbedder` and its default model constants (`gemini-embedding-001`, 768 dimensions), which the configuration file's `[embedding]` can override; refuses vectors of any other size than the one it was given.
 - Collections: `osu-knowledge` (chunks), `osu-knowledge-pages` (hashes), `osu-knowledge-runs` (run summaries).
-- `stores/postgres.py`: the PostgreSQL store with pgvector, chosen by `[store] kind = "postgres"`; the connection string comes from the environment variable the file names (`OWE_DATABASE_URL`). One schema (`owe`): `indexes` (one `live`, at most one `building`, each with its embedding model and vector size), `passages_<n>` and `pages_<n>` per index, `runs`, `question_log`. `replace_page` is one transaction; `PostgresIndexWriter(rebuild=True)` writes a second index beside the live one and `switch_to_rebuilt()` swaps them in one transaction; `begin_run` takes an advisory lock; the reader and writer refuse an index built with another embedder. `PostgresQuestionLog.delete_older_than(days)` enforces the retention. Not yet the store of any deployment: Firestore stays `main`'s until the cutover.
+- `stores/postgres.py`: the PostgreSQL store with pgvector, chosen by `[store] kind = "postgres"`; the connection string comes from the environment variable the file names (`OWE_DATABASE_URL`). One schema (`owe`): `indexes` (one `live`, at most one `building`, each with its embedding model and vector size), `passages_<n>` and `pages_<n>` per index, `runs`, `question_log`, `model_calls`, `usage_summaries`. `replace_page` is one transaction; `PostgresIndexWriter(rebuild=True)` writes a second index beside the live one and `switch_to_rebuilt()` swaps them in one transaction; `begin_run` takes an advisory lock; the reader and writer refuse an index built with another embedder. `PostgresUsageLog.delete_older_than(days)` enforces the retention, called by the usage command. Not yet the store of any deployment: Firestore stays `main`'s until the cutover.
 - Store tests: `index/tests/test_store_contract.py` runs against both stores; the PostgreSQL half and `test_postgres_store.py` need `OWE_TEST_DATABASE_URL` (a PostgreSQL with pgvector) and are skipped without it. CI starts one and fails if they are skipped.
 
 ### Index builder (`index-builder/owe_index_builder/`)
 
 - `scrape/crawler.py`: parallel BFS, per-domain rate limiting, robots.txt, circuit breaker, optional Playwright fallback. Moved verbatim apart from file paths; excluded from ruff. Writes `discovered_urls.json` (with each page's cleaned text) to the working directory.
 - `integrate/sources.py`: `load_crawl_output()` (no re-fetching) and `load_seed_pages()`.
+- `scrape/sitemaps.py`: reads each host's sitemaps through a fetcher built on the crawler's session and rate limiter; `changed_pages()` chooses the daily run's pages, `coverage()` compares a weekly crawl with the sitemaps. A sitemap never adds a page.
+- `integrate/removal.py`: `plan_removals()`, the only place that decides what leaves the index (Q12): at once for 404/410, a redirect, or a page now too short; after `weekly_crawls_before_removal` complete weekly crawls for a page no link reaches or one that keeps failing. `PageState.missed_sweeps` holds the count.
+- `usage.py`: the usage summary `owe-index-builder usage` writes and prints. It opens with the refresh status (`summary.refresh_status()`: a `full` or `daily` run ok or partial within 36 hours). The summary is a separate record (`usage_summaries`) from the per-question and per-call log it reads.
 - `integrate/text.py`: `clean_and_extract`, `chunk_text` (tiktoken `cl100k_base`, 512 tokens, 64 overlap).
 - `integrate/pipeline.py`: `integrate()`: skip pages whose content hash and index fingerprint match the store; otherwise chunk, embed, `replace_page`. Per-page failures are collected, never raised.
 - `integrate/summary.py`: `RunSummary`, exit codes, text/markdown/JSON output.
-- `cli.py`: `crawl`, `integrate`, `run`, `freshness`.
+- `cli.py`: `crawl`, `integrate`, `run` (`--mode daily|weekly`, `--scope URL`), `usage`, `freshness`. `_apply_page_selection()` sets the crawler's module settings from the configuration file. With no `OWE_CONFIG` and no `--mode`, as `etl.yml` runs it, nothing here changes behaviour: no rule applies, nothing is removed, no usage is logged. `--mode` without a file is an error.
 
 ### Answering engine (`answering-engine/`)
 
@@ -104,7 +111,7 @@ The top level is the contract both subsystems share; each implementation sits on
 - `owe_answering_engine/server.py`: the A2A server (`a2a-sdk` 0.3.26, A2A protocol 0.3.0), `build_app()`, and the `owe-answering-engine` command (`ask "question"` answers once on the terminal). An answer is a completed task with `owe_outcome` and `owe_coverage_score` in its metadata; a budget refusal is JSON-RPC error `-32050` with `data.reason = "budget_exhausted"`; a failure is a failed task. The store and Models open on the first question, so the server starts and serves its card unconfigured.
 - `owe_answering_engine/models/`: `ChatModel` (text in, text and token usage out; no tools), `azure_openai.py` (HTTPS to one deployment; endpoint, deployment, and API version from configuration), `genai.py`. `open_model()` reads `[answering]`.
 - `owe_answering_engine/pricing.py`: `Prices.from_config()` refuses a file with no input or output price. **Missing pricing never means free.**
-- `index/owe_index/usage.py`: `UsageLog`, `ModelCall`, the purposes (`coverage_score` and `answer` count toward the budget; `question_embedding` and `ingestion` do not), the outcomes. `PostgresUsageLog` keeps it (`question_log`, `model_calls`); `MemoryUsageLog` is the test stand-in. Firestore keeps none, so the engine refuses to answer from it.
+- `index/owe_index/usage.py`: `UsageLog`, `UsageReports` (what the Index Builder's usage command and ingestion logging use: `usage_between`, `record_calls`, `write_summary`, `recent_summaries`, `delete_older_than`), `ModelCall`, the purposes (`coverage_score` and `answer` count toward the budget; `question_embedding` and `ingestion` do not), the outcomes. `PostgresUsageLog` keeps it (`question_log`, `model_calls`); `MemoryUsageLog` is the test stand-in. Firestore keeps none, so the engine refuses to answer from it.
 - `deployments/development.toml` holds provisional prices for GPT-4.1 mini. Verify them against the Azure deployment before production.
 - `tests/test_a2a_contract.py` compares the served card with `tests/fixtures/agent_card.json` and sends an OpenBeavs-shaped `message/send` with a scripted Model. The container's `CMD` is checked against the package's entry point.
 

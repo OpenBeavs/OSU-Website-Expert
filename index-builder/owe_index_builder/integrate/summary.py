@@ -16,14 +16,24 @@ lost most of the site cannot be reported as a success by the step after it.
 
 A run's ``scope`` says how much of the site it could have refreshed:
 
-full     the crawler's output from a crawl at full limits
+full     the crawler's output from a crawl at full limits; under a
+         configuration file, a crawl of the whole site that ran to its own
+         end without reaching the page cap
+daily    a daily run: the indexed pages whose sitemap date changed, and the
+         new pages they link to
 limited  the crawler's output from a reduced crawl: a trial at lower limits,
          or a crawl that was interrupted. The crawler records in its output
          whether it ran to its own end, so this holds however and whenever
          that output is integrated.
 seeds    the seed list only
 
-Only a full run counts as refreshing the index's knowledge.
+A full or a daily run that succeeds is a refresh. Every run record, and
+every usage summary, opens with whether one succeeded in the last 36 hours
+(Q5), because the administrators learn of a stopped refresh from those.
+
+Under a configuration file the page cap is a safety stop: a crawl that
+reaches it with pages still queued is recorded as failed, whatever else it
+did. A daily run on a day nothing changed offers no pages and is ok.
 
 A run that finds another run writing the index does nothing and is recorded
 as ``skipped``. It exits 0: the run in progress is doing the work, and a
@@ -32,6 +42,7 @@ freshness check passes over skipped runs.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -43,6 +54,15 @@ EXIT_PARTIAL = 2
 SCOPE_FULL = "full"
 SCOPE_LIMITED = "limited"
 SCOPE_SEEDS = "seeds"
+SCOPE_DAILY = "daily"
+
+MODE_DAILY = "daily"
+MODE_WEEKLY = "weekly"
+
+# The scopes that refresh the index, and how recent a refresh must be (Q5).
+REFRESH_SCOPES = (SCOPE_FULL, SCOPE_DAILY)
+REFRESH_MAX_AGE_HOURS = 36.0
+MAX_REMOVED_LISTED = 50
 
 STATUS_SKIPPED = "skipped"
 
@@ -52,6 +72,55 @@ MAX_FAILURES_LISTED = 50
 
 def utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def refresh_status(
+    runs: Iterable[Mapping[str, Any]],
+    *,
+    now: datetime | None = None,
+    max_age_hours: float = REFRESH_MAX_AGE_HOURS,
+) -> dict[str, Any]:
+    """Whether a refresh succeeded recently, from run records given newest first.
+
+    A refresh is a full or daily run that ended ok or partial. Seed-only,
+    limited, skipped, failed, and dry runs refresh nothing.
+    """
+    now = now or datetime.now(UTC)
+    last = next(
+        (
+            run
+            for run in runs
+            if run.get("finished_at")
+            and run.get("scope") in REFRESH_SCOPES
+            and run.get("status") in ("ok", "partial")
+            and not run.get("dry_run")
+        ),
+        None,
+    )
+    if last is None:
+        return {
+            "ok": False,
+            "text": f"STALE: no refresh has succeeded in the last {max_age_hours:.0f} hours "
+            "(no successful refresh is on record)",
+        }
+    age = (now - datetime.fromisoformat(last["finished_at"])).total_seconds() / 3600
+    described = (
+        f"the last one, {last.get('scope')} and {last.get('status')}, finished "
+        f"{age:.1f} hours ago ({last['finished_at']})"
+    )
+    ok = age <= max_age_hours
+    return {
+        "ok": ok,
+        "text": (
+            f"OK: a refresh succeeded in the last {max_age_hours:.0f} hours; {described}"
+            if ok
+            else f"STALE: no refresh has succeeded in the last {max_age_hours:.0f} hours; "
+            f"{described}"
+        ),
+        "last_refresh_finished_at": last["finished_at"],
+        "last_refresh_scope": last.get("scope"),
+        "age_hours": round(age, 2),
+    }
 
 
 @dataclass
@@ -64,7 +133,8 @@ class Failure:
 @dataclass
 class RunSummary:
     source: str  # crawl | seeds
-    scope: str = ""  # full | limited | seeds
+    scope: str = ""  # full | daily | limited | seeds
+    mode: str = ""  # daily | weekly, or empty for a run given no mode
     dry_run: bool = False
     started_at: str = field(default_factory=utc_now)
     finished_at: str = ""
@@ -73,6 +143,8 @@ class RunSummary:
     # The configuration file's settings this run ran under; empty with no file.
     settings: dict[str, Any] = field(default_factory=dict)
     skipped: str = ""  # why the run did nothing, e.g. "a run is in progress"
+    # Whether a refresh has succeeded in the last 36 hours, this run included (Q5).
+    refresh: dict[str, Any] = field(default_factory=dict)
 
     pages_total: int = 0  # pages offered to integration, including ones that failed to load
     updated: int = 0
@@ -90,6 +162,21 @@ class RunSummary:
     crawl_failed: int = 0  # pages the crawler could not fetch
     crawl_interrupted: bool = False  # the crawl did not run to its own end
     crawl_domains_blocked: list[str] = field(default_factory=list)  # circuit breaker tripped
+
+    # The page cap, when the crawl reached it with pages still queued; else 0.
+    page_cap_hit: int = 0
+
+    # Pages that left the index (Q12), and pages a weekly crawl missed once.
+    removed: int = 0
+    removed_pages: list[dict[str, str]] = field(default_factory=list)  # url, reason
+    missed_once: int = 0  # counted, not yet removed
+    removal_withheld: str = ""  # why this run removed nothing it did not fetch
+    # What the sitemaps said: the daily run's choice, or the weekly coverage check.
+    sitemaps: dict[str, Any] = field(default_factory=dict)
+    # The embedding calls this run made, for the usage log (purpose "ingestion").
+    embedded_tokens: int = 0  # estimated
+    ingestion: dict[str, Any] = field(default_factory=dict)
+    usage_error: str = ""  # the run's Model calls could not be written to the usage log
 
     failures: list[Failure] = field(default_factory=list)
     fatal_error: str = ""
@@ -127,6 +214,11 @@ class RunSummary:
         found = []
         if self.fatal_error:
             found.append(self.fatal_error)
+        if self.page_cap_hit:
+            found.append(
+                f"the crawl reached the page cap of {self.page_cap_hit} with pages still "
+                "queued, so it did not cover the site"
+            )
         if self.crawl_failed:
             found.append(f"the crawl could not fetch {self.crawl_failed} page(s)")
         if self.crawl_domains_blocked:
@@ -139,12 +231,20 @@ class RunSummary:
             found.append(f"{self.failed} page(s) failed in integration")
         if self.record_error:
             found.append(f"the run could not be recorded in the index: {self.record_error}")
+        if self.usage_error:
+            found.append(
+                f"the run's Model calls are missing from the usage log: {self.usage_error}"
+            )
         return found
 
     def exit_code(self, max_failure_rate: float = DEFAULT_MAX_FAILURE_RATE) -> int:
         if self.skipped:
             return EXIT_OK
-        if self.fatal_error or self.pages_total == 0 or self.succeeded == 0:
+        if self.fatal_error or self.page_cap_hit:
+            return EXIT_FAILED
+        # A daily run on a day nothing changed has nothing to do, and that is ok.
+        nothing_due = self.mode == MODE_DAILY and self.attempted == 0
+        if not nothing_due and (self.pages_total == 0 or self.succeeded == 0):
             return EXIT_FAILED
         if self.failure_rate > max_failure_rate:
             return EXIT_FAILED
@@ -159,7 +259,8 @@ class RunSummary:
 
     # -- output ---------------------------------------------------------------
     def to_dict(self, max_failure_rate: float = DEFAULT_MAX_FAILURE_RATE) -> dict[str, Any]:
-        data = asdict(self)
+        data = {"refresh": self.refresh, **asdict(self)}
+        data["removed_pages"] = data["removed_pages"][:MAX_REMOVED_LISTED]
         data["failures"] = data["failures"][:MAX_FAILURES_LISTED]
         data["failures_truncated"] = max(0, len(self.failures) - MAX_FAILURES_LISTED)
         data["failure_rate"] = round(self.failure_rate, 4)
@@ -172,8 +273,15 @@ class RunSummary:
     def _rows(self, max_failure_rate: float) -> list[tuple[str, str]]:
         if self.skipped:
             return [("Skipped", self.skipped)]
-        rows = [
-            ("Source", f"{self.source} (scope: {self.scope or 'unknown'})"),
+        rows = []
+        if self.refresh:
+            rows.append(("Refresh", self.refresh.get("text", "")))
+        rows += [
+            (
+                "Source",
+                f"{self.source} (scope: {self.scope or 'unknown'}"
+                + (f", mode: {self.mode})" if self.mode else ")"),
+            ),
             ("Pages offered", str(self.pages_total)),
         ]
         if self.dry_run:
@@ -193,6 +301,39 @@ class RunSummary:
             rows.append(("Failed in crawl", str(self.crawl_failed)))
             if self.crawl_domains_blocked:
                 rows.append(("Domains given up", ", ".join(self.crawl_domains_blocked[:10])))
+            if self.page_cap_hit:
+                rows.append(("Page cap reached", f"{self.page_cap_hit}; the run is failed"))
+        if self.removed or self.missed_once or self.removal_withheld:
+            rows.append(("Removed", f"{self.removed} page(s) left the index"))
+            rows.append(("Missed once", f"{self.missed_once} page(s), removed if missed again"))
+        if self.removal_withheld:
+            rows.append(("Removal withheld", self.removal_withheld))
+        if "pages_chosen" in self.sitemaps:
+            rows.append(
+                (
+                    "Sitemaps",
+                    f"{self.sitemaps['pages_chosen']} indexed page(s) changed since "
+                    f"{self.sitemaps.get('since', 'the last refresh')}",
+                )
+            )
+        if "listed_not_reached" in self.sitemaps:
+            rows.append(
+                (
+                    "Sitemap coverage",
+                    f"{self.sitemaps.get('listed_and_reached', 0)} listed and reached, "
+                    f"{self.sitemaps['listed_not_reached']} listed but no link reaches them, "
+                    f"{self.sitemaps.get('reached_not_listed', 0)} reached but not listed",
+                )
+            )
+        if self.ingestion:
+            cost = self.ingestion.get("cost_usd")
+            rows.append(
+                (
+                    "Embedding",
+                    f"about {self.embedded_tokens:,} token(s), "
+                    + (f"${cost}" if cost is not None else "no price configured"),
+                )
+            )
         rows += [
             ("Failed in integrate", str(self.failed)),
             (
@@ -206,6 +347,8 @@ class RunSummary:
             rows.append(("Thin (skipped)", str(self.thin_skipped)))
         if self.record_error:
             rows.append(("Run not recorded", self.record_error))
+        if self.usage_error:
+            rows.append(("Usage not logged", self.usage_error))
         if self.fatal_error:
             rows.append(("Fatal error", self.fatal_error))
         return rows

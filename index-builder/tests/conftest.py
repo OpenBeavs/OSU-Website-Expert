@@ -89,3 +89,22 @@ def crawl_output(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture(autouse=True)
+def crawler_settings_restored(monkeypatch):
+    """The command line sets the crawler's page-selection settings on the module.
+
+    Each test starts from, and leaves behind, the crawler's own defaults.
+    """
+    from owe_index_builder.scrape import crawler
+
+    for name in (
+        "CRAWL_MAX_PAGES",
+        "CRAWL_MAX_DEPTH",
+        "MIN_TEXT_WORDS",
+        "CRAWL_FOLLOW_THIN_LINKS",
+        "CRAWL_MODE",
+    ):
+        monkeypatch.setattr(crawler, name, getattr(crawler, name))
+    monkeypatch.setattr(crawler, "CRAWL_SCOPE_PREFIXES", [])

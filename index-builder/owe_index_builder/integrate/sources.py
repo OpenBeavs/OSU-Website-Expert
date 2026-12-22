@@ -56,6 +56,20 @@ class InputFailure:
     error: str
 
 
+@dataclass(frozen=True)
+class CrawlRules:
+    """How a crawl's output is read under the page-selection rules.
+
+    Given these, a page that redirected is indexed under the address it
+    redirected to, and the output may hold no pages at all (a daily run on a
+    day nothing changed). Without them the output is read as it always was.
+    """
+
+    normalize: Callable[[str], str]
+    # Whether an address may be indexed: on the site, in scope, not excluded.
+    in_scope: Callable[[str], bool]
+
+
 @dataclass
 class LoadedPages:
     pages: list[PageInput] = field(default_factory=list)
@@ -63,6 +77,28 @@ class LoadedPages:
     empty: int = 0  # entries with no text to index
     thin_skipped: int = 0
     crawl_metadata: dict[str, Any] = field(default_factory=dict)
+    # What the crawl learned about addresses, which decides what leaves the index.
+    reached: set[str] = field(default_factory=set)  # fetched, whether or not indexed
+    thin_urls: set[str] = field(default_factory=set)  # fetched, too short to index
+    # old address -> the address it redirected to, or "" when that is off the site
+    redirects: dict[str, str] = field(default_factory=dict)
+    # address -> {"status_code", "error"} for each page the crawler could not fetch
+    crawl_failures: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def page_cap_hit(self) -> bool:
+        """The page cap stopped the crawl with pages still queued."""
+        return self.crawl_metadata.get("page_cap_hit") is True
+
+    @property
+    def crawl_mode(self) -> str:
+        return str((self.crawl_metadata.get("config") or {}).get("mode") or "")
+
+    @property
+    def scope_prefixes(self) -> list[str]:
+        return [
+            str(p) for p in (self.crawl_metadata.get("config") or {}).get("scope_prefixes") or []
+        ]
 
     @property
     def crawl_summary(self) -> dict[str, Any]:
@@ -119,12 +155,15 @@ def read_url_list(path: Path) -> list[str]:
     return urls
 
 
-def load_crawl_output(path: Path, *, skip_thin: bool = False) -> LoadedPages:
+def load_crawl_output(
+    path: Path, *, skip_thin: bool = False, rules: CrawlRules | None = None
+) -> LoadedPages:
     """Load the pages the crawler captured.
 
     Raises ``SourceError`` when the file is missing, is not the crawler's
     format, or holds no pages: a run with nothing to integrate must not pass
-    as a success.
+    as a success. Under ``rules`` an output with no pages is allowed, and the
+    run's summary decides whether that is a failure.
     """
     if not path.exists():
         raise SourceError(f"Crawl output not found: {path}")
@@ -136,14 +175,34 @@ def load_crawl_output(path: Path, *, skip_thin: bool = False) -> LoadedPages:
     entries = data.get("urls") if isinstance(data, dict) else None
     if not isinstance(entries, dict):
         raise SourceError(f"Crawl output has no 'urls' object: {path}")
-    if not entries:
+    if not entries and rules is None:
         raise SourceError(f"Crawl output lists no pages: {path}")
 
     loaded = LoadedPages(crawl_metadata=dict(data.get("crawl_metadata") or {}))
+    failed = data.get("failed")
+    for url, meta in (failed if isinstance(failed, dict) else {}).items():
+        meta = meta if isinstance(meta, dict) else {}
+        loaded.crawl_failures[url] = {
+            "status_code": meta.get("status_code"),
+            "error": str(meta.get("error") or ""),
+        }
     for url, meta in entries.items():
         meta = meta if isinstance(meta, dict) else {}
         text = (meta.get("text") or "").strip()
         thin = bool(meta.get("thin"))
+        loaded.reached.add(url)
+        if rules is not None and meta.get("redirected") and meta.get("final_url"):
+            target = rules.normalize(str(meta["final_url"]))
+            if target != url:
+                # The page lives at the address it redirected to (Q12).
+                if not rules.in_scope(target):
+                    loaded.redirects[url] = ""
+                    continue
+                loaded.redirects[url] = target
+                loaded.reached.add(target)
+                url = target
+        if thin:
+            loaded.thin_urls.add(url)
         if not text:
             loaded.empty += 1
             continue

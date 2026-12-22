@@ -7,12 +7,18 @@ a local container. Everything lives in one schema (``owe`` by default):
                    the embedding model and vector size that built it
     passages_<n>   index n's passages: url, chunk_index, title, text,
                    last_crawled, embedding
-    pages_<n>      index n's page records: content hash, index fingerprint
+    pages_<n>      index n's page records: content hash, index fingerprint, and
+                   the weekly crawls in a row that missed the page
     runs           one row per Index Builder run, whichever index it wrote
     question_log   the questions asked, each with its outcome and coverage
                    score, kept for the configured number of days
     model_calls    every Model call, with its purpose, tokens, and cost; kept
-                   when its question is deleted
+                   when its question is deleted. The Index Builder's calls
+                   are here too, under the purpose ``ingestion``, with no question
+    usage_summaries  one row each time the usage command runs: a summary of
+                   the rows above over a period, for the administrators to
+                   read. The records it is computed from stay in the two
+                   tables above
 
 How the Design Brief's "Running at the same time" is met:
 
@@ -38,7 +44,15 @@ from typing import Any
 from owe_index.embedding import check_vectors
 from owe_index.schema import PageState, SearchHit
 from owe_index.store import IndexMismatchError, ReplaceResult
-from owe_index.usage import BUDGET_PURPOSES, ModelCall, check_calls
+from owe_index.usage import (
+    BUDGET_PURPOSES,
+    OUTCOME_REFUSED_BUDGET,
+    BudgetStop,
+    ModelCall,
+    PurposeTotals,
+    UsageTotals,
+    check_calls,
+)
 
 DEFAULT_SCHEMA = "owe"
 STATE_LIVE = "live"
@@ -315,6 +329,17 @@ class PostgresIndexWriter:
                     log=self._table("question_log"),
                 )
             )
+            conn.execute(
+                _query(
+                    "CREATE TABLE IF NOT EXISTS {summaries} ("
+                    " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
+                    " written_at timestamptz NOT NULL,"
+                    " period_start timestamptz NOT NULL,"
+                    " period_end timestamptz NOT NULL,"
+                    " summary jsonb NOT NULL)",
+                    summaries=self._table("usage_summaries"),
+                )
+            )
 
     def _open_index(self, state: str) -> int:
         """The index in ``state``, created if there is none."""
@@ -330,6 +355,14 @@ class PostgresIndexWriter:
             if found is not None:
                 index_id, model, dimension = found
                 _check_embedder(settings, state, model, dimension)
+                # An index made before pages kept this count gains the column.
+                conn.execute(
+                    _query(
+                        "ALTER TABLE {pages} ADD COLUMN IF NOT EXISTS "
+                        "missed_sweeps integer NOT NULL DEFAULT 0",
+                        pages=self._table(f"pages_{index_id}"),
+                    )
+                )
                 return index_id
 
             (index_id,) = conn.execute(
@@ -368,7 +401,8 @@ class PostgresIndexWriter:
                     " content_hash text NOT NULL,"
                     " index_fingerprint text NOT NULL,"
                     " chunk_count integer NOT NULL,"
-                    " last_indexed timestamptz NOT NULL)",
+                    " last_indexed timestamptz NOT NULL,"
+                    " missed_sweeps integer NOT NULL DEFAULT 0)",
                     pages=self._table(f"pages_{index_id}"),
                 )
             )
@@ -380,8 +414,8 @@ class PostgresIndexWriter:
         with self._database.connection() as conn:
             rows = conn.execute(
                 _query(
-                    "SELECT url, content_hash, index_fingerprint, chunk_count, last_indexed "
-                    "FROM {pages}",
+                    "SELECT url, content_hash, index_fingerprint, chunk_count, last_indexed, "
+                    "missed_sweeps FROM {pages}",
                     pages=self._table(f"pages_{self._index_id}"),
                 )
             ).fetchall()
@@ -392,8 +426,9 @@ class PostgresIndexWriter:
                 index_fingerprint=fingerprint,
                 chunk_count=chunk_count,
                 last_indexed=last_indexed.isoformat(),
+                missed_sweeps=missed_sweeps,
             )
-            for url, content_hash, fingerprint, chunk_count, last_indexed in rows
+            for url, content_hash, fingerprint, chunk_count, last_indexed, missed_sweeps in rows
         }
 
     def replace_page(
@@ -443,12 +478,44 @@ class PostgresIndexWriter:
                     "VALUES (%s, %s, %s, %s, %s) "
                     "ON CONFLICT (url) DO UPDATE SET content_hash = EXCLUDED.content_hash, "
                     "index_fingerprint = EXCLUDED.index_fingerprint, "
-                    "chunk_count = EXCLUDED.chunk_count, last_indexed = EXCLUDED.last_indexed",
+                    "chunk_count = EXCLUDED.chunk_count, last_indexed = EXCLUDED.last_indexed, "
+                    "missed_sweeps = 0",
                     pages=self._table(f"pages_{self._index_id}"),
                 ),
                 (url, content_hash, index_fingerprint, len(chunks), now),
             )
         return ReplaceResult(written=len(chunks), deleted=deleted)
+
+    def remove_page(self, url: str) -> int:
+        # One transaction: a search never finds passages of a page with no record.
+        with self._database.connection() as conn:
+            removed = conn.execute(
+                _query(
+                    "DELETE FROM {passages} WHERE url = %s",
+                    passages=self._table(f"passages_{self._index_id}"),
+                ),
+                (url,),
+            ).rowcount
+            conn.execute(
+                _query(
+                    "DELETE FROM {pages} WHERE url = %s",
+                    pages=self._table(f"pages_{self._index_id}"),
+                ),
+                (url,),
+            )
+        return removed
+
+    def set_missed_sweeps(self, counts: Mapping[str, int]) -> None:
+        if not counts:
+            return
+        with self._database.connection() as conn, conn.cursor() as cur:
+            cur.executemany(
+                _query(
+                    "UPDATE {pages} SET missed_sweeps = %s WHERE url = %s",
+                    pages=self._table(f"pages_{self._index_id}"),
+                ),
+                [(int(missed), url) for url, missed in counts.items()],
+            )
 
     def record_run(self, run_id: str, summary: Mapping[str, Any]) -> None:
         from psycopg.types.json import Jsonb
@@ -644,6 +711,120 @@ class PostgresUsageLog:
                         for call in calls
                     ],
                 )
+
+    def record_calls(self, calls: Sequence[ModelCall], called_at: datetime | None = None) -> None:
+        """Record Model calls that belong to no question: the Index Builder's."""
+        check_calls(calls)
+        called_at = called_at or datetime.now(UTC)
+        with self._database.connection() as conn, conn.cursor() as cur:
+            cur.executemany(
+                _query(
+                    "INSERT INTO {calls} (called_at, question_id, purpose, provider, model, "
+                    "input_tokens, cached_input_tokens, output_tokens, cost_usd, estimated) "
+                    "VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    calls=self._table("model_calls"),
+                ),
+                [
+                    (
+                        called_at,
+                        call.purpose,
+                        call.provider,
+                        call.model,
+                        call.input_tokens,
+                        call.cached_input_tokens,
+                        call.output_tokens,
+                        call.cost_usd,
+                        call.estimated,
+                    )
+                    for call in calls
+                ],
+            )
+
+    def usage_between(self, start: datetime, end: datetime) -> UsageTotals:
+        """What was asked and what was called from ``start`` up to, not including, ``end``."""
+        with self._database.connection() as conn:
+            questions = conn.execute(
+                _query(
+                    "SELECT outcome, count(*) FROM {log} "
+                    "WHERE asked_at >= %s AND asked_at < %s GROUP BY outcome",
+                    log=self._table("question_log"),
+                ),
+                (start, end),
+            ).fetchall()
+            purposes = conn.execute(
+                _query(
+                    "SELECT purpose, count(*), coalesce(sum(input_tokens), 0), "
+                    "coalesce(sum(cached_input_tokens), 0), coalesce(sum(output_tokens), 0), "
+                    "coalesce(sum(cost_usd), 0), count(*) FILTER (WHERE cost_usd IS NULL) "
+                    "FROM {calls} WHERE called_at >= %s AND called_at < %s "
+                    "GROUP BY purpose ORDER BY purpose",
+                    calls=self._table("model_calls"),
+                ),
+                (start, end),
+            ).fetchall()
+            # A stop is a run of refused questions with no other question between them.
+            stops = conn.execute(
+                _query(
+                    "SELECT min(asked_at), max(asked_at), count(*) FROM ("
+                    " SELECT asked_at, outcome,"
+                    "  row_number() OVER (ORDER BY asked_at, id)"
+                    "  - row_number() OVER (PARTITION BY outcome = %s ORDER BY asked_at, id)"
+                    "  AS stop"
+                    " FROM {log} WHERE asked_at >= %s AND asked_at < %s) AS numbered "
+                    "WHERE outcome = %s GROUP BY stop ORDER BY 1",
+                    log=self._table("question_log"),
+                ),
+                (OUTCOME_REFUSED_BUDGET, start, end, OUTCOME_REFUSED_BUDGET),
+            ).fetchall()
+        return UsageTotals(
+            questions={outcome: count for outcome, count in questions},
+            purposes=[
+                PurposeTotals(
+                    purpose=purpose,
+                    calls=calls,
+                    input_tokens=int(input_tokens),
+                    cached_input_tokens=int(cached),
+                    output_tokens=int(output_tokens),
+                    cost_usd=Decimal(cost),
+                    unpriced_calls=unpriced,
+                )
+                for purpose, calls, input_tokens, cached, output_tokens, cost, unpriced in purposes
+            ],
+            budget_stops=[BudgetStop(first, last, refused) for first, last, refused in stops],
+        )
+
+    def write_summary(
+        self,
+        summary: Mapping[str, Any],
+        *,
+        period_start: datetime,
+        period_end: datetime,
+        written_at: datetime | None = None,
+    ) -> None:
+        """Keep one usage summary. It summarizes the log; it is not part of it."""
+        from psycopg.types.json import Jsonb
+
+        with self._database.connection() as conn:
+            conn.execute(
+                _query(
+                    "INSERT INTO {summaries} (written_at, period_start, period_end, summary) "
+                    "VALUES (%s, %s, %s, %s)",
+                    summaries=self._table("usage_summaries"),
+                ),
+                (written_at or datetime.now(UTC), period_start, period_end, Jsonb(dict(summary))),
+            )
+
+    def recent_summaries(self, limit: int = 10) -> list[dict[str, Any]]:
+        """The usage summaries written most recently, newest first."""
+        with self._database.connection() as conn:
+            rows = conn.execute(
+                _query(
+                    "SELECT summary FROM {summaries} ORDER BY period_end DESC, id DESC LIMIT %s",
+                    summaries=self._table("usage_summaries"),
+                ),
+                (limit,),
+            ).fetchall()
+        return [summary for (summary,) in rows]
 
     def delete_older_than(self, days: int) -> int:
         """Delete every question asked more than ``days`` days ago; return how many."""
