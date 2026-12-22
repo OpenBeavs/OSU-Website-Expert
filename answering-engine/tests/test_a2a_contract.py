@@ -64,12 +64,20 @@ def http():
 
 
 def message_send(text: str, history: list[dict] | None = None) -> dict:
-    """The request the OpenBeavs conversation agent sends (A2A 0.3, non-streaming)."""
+    """The request the OpenBeavs conversation agent sends (A2A 0.3, non-streaming).
+
+    Recorded on 2026-12-21 from OpenBeavsV2's own expert client
+    (``conversation_agent.expert_client.send_message``, a2a-sdk 1.3.0 speaking
+    0.3) calling this server: the history travels in ``params.metadata`` and the
+    call is blocking. The client reads nothing from the reply but the task's
+    state and the text parts of its artifacts.
+    """
     return {
         "jsonrpc": "2.0",
         "id": str(uuid.uuid4()),
         "method": "message/send",
         "params": {
+            "configuration": {"blocking": True},
             "message": {
                 "kind": "message",
                 "messageId": str(uuid.uuid4()),

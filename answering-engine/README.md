@@ -30,6 +30,16 @@ The A2A server the OpenBeavs Chat System calls. For each question it runs one fi
 
 A caller with no person present can tell the three apart without reading prose.
 
+### Checked against OpenBeavs (2026-12-21)
+
+OpenBeavsV2's own expert client (`conversation_agent.expert_client.send_message`, a2a-sdk 1.3.0 speaking A2A 0.3) was run against this server with a scripted Model:
+
+- An answer arrives whole, Sources block included. The client reads only the task's state and the text parts of its artifacts. OpenBeavsV2 reads neither `adk_app_name` nor `adk_session_id`, the metadata the earlier ADK engine added, and ignores the `owe_*` metadata.
+- A budget refusal (`-32050`) and a failed task both reach the user as "Expert is temporarily unavailable": OpenBeavs does not yet tell them apart. Whether it should is part of the open decision on the error code.
+- The Agent Registry's card parser accepts the served card and stores the card's `url` as the endpoint.
+
+The request that client sends is the one `tests/test_a2a_contract.py` posts. `tests/test_a2a_on_postgres.py` posts it to the server over the PostgreSQL store; CI runs it. The real client has been run against the in-memory store only, since OpenBeavsV2 is another repository and this check was made by hand.
+
 ## Configuration
 
 The engine needs the deployment's configuration file (`OWE_CONFIG`; see [index/README.md](../index/README.md)) and answers only when the file gives it all of:

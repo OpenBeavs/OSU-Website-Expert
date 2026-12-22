@@ -21,6 +21,8 @@ OpenBeavs Department Knowledge (ODK), a different expert, was removed from this 
 2. **Each part is its own package** with its own `pyproject.toml` and `Dockerfile`. Neither imports the other, and the answering engine's image carries none of the scraper's dependencies.
 3. **Only the index builder writes the index.** The answering engine uses a reader that can only search, and writes only the usage log.
 4. **The answering engine serves A2A from one entry point**, locally and deployed, with one agent card.
+
+> **The answering engine in this repository needs the PostgreSQL store.** Its budget is enforced from the usage log, which only PostgreSQL keeps; on Firestore it refuses to answer. It therefore cannot replace the live Cloud Run service as that service is configured (Firestore, no `OWE_CONFIG`), and `answering-engine/deploy/deploy.py` stops if asked to. The earlier ADK revision keeps running there until the cutover to Azure. Firestore gets no usage log: the design retires it.
 5. **Build each image from the repository root**, because both copy `index/` and the lock file: `docker build -f answering-engine/Dockerfile .`
 
 ## Set up

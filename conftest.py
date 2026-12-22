@@ -1,4 +1,4 @@
-"""Fixtures for the store tests.
+"""Fixtures every package's tests share: a PostgreSQL database for one test.
 
 The PostgreSQL tests need a server with the pgvector extension. Name it in
 ``OWE_TEST_DATABASE_URL``; without it they are skipped. CI starts one and sets
